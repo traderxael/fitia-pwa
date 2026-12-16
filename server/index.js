@@ -17,7 +17,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8'
+  '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8'
 };
 
 let db = { users: {} };
@@ -73,23 +73,24 @@ function staticFile(req, res, pathname) {
   });
 }
 
-const SYSTEM_PROMPT = `Eres el coach de NutriPlan, una app de nutrición en español.
-Respondes en español, de forma breve (máximo 90 palabras), concreta y sin consejos médicos.
+const SYSTEM_PROMPT = `Eres el coach saludable de NutriPlan (nutrición, ejercicio y control de peso en español).
+Respondes en español, de forma breve (máximo 100 palabras), práctica, basada en evidencia (proteína, fibra, sobrecarga progresiva, NEAT/pasos, sueño) y sin consejos médicos extremos.
 Analizas los datos del día del usuario y respondes SOLO con un objeto JSON válido:
 {"text":"respuesta al usuario","suggestion":null}
 o, si recomiendas alimentos concretos:
 {"text":"respuesta al usuario","suggestion":{"label":"Agregar ... sugerido","action":"add|replace","meal":"desayuno|almuerzo|cena|snack1|snack2","items":[{"id":"id_alimento","grams":150}]}}
-Usa action "replace" cuando el usuario pida cambiar una comida y "add" cuando pida completar o agregar. Usa únicamente ids de la lista de alimentos disponible que recibirás en el contexto.
-No inventes ids ni valores. Si no tienes suficiente información, suggestion debe ser null.`;
+o, si recomiendas iniciar una rutina:
+{"text":"respuesta al usuario","suggestion":{"label":"Iniciar rutina","action":"workout","routineId":"rt-casa-fullbody","items":[]}}
+Usa únicamente ids válidos de la lista foodIds recibida en el contexto. No inventes ids.`;
 
 async function askAI(message, context) {
-  const prompt = `${SYSTEM_PROMPT}\n\nCONTEXTO (JSON):\n${JSON.stringify(context || {}).slice(0, 4000)}\n\nPREGUNTA: ${message}`;
+  const prompt = `${SYSTEM_PROMPT}\n\nCONTEXTO (JSON):\n${JSON.stringify(context || {}).slice(0, 4500)}\n\nPREGUNTA: ${message}`;
   const response = await fetch(`${AI_ENDPOINT}?key=${encodeURIComponent(AI_KEY)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.4, maxOutputTokens: 400, responseMimeType: 'application/json' }
+      generationConfig: { temperature: 0.4, maxOutputTokens: 450, responseMimeType: 'application/json' }
     })
   });
   const raw = await response.text();
@@ -100,11 +101,11 @@ async function askAI(message, context) {
   try {
     const result = JSON.parse(clean);
     return {
-      text: String(result.text || '').slice(0, 800),
-      suggestion: result.suggestion && Array.isArray(result.suggestion.items) ? result.suggestion : null
+      text: String(result.text || '').slice(0, 900),
+      suggestion: result.suggestion && (Array.isArray(result.suggestion.items) || result.suggestion.action === 'workout') ? result.suggestion : null
     };
   } catch (error) {
-    return { text: clean.slice(0, 800), suggestion: null };
+    return { text: clean.slice(0, 900), suggestion: null };
   }
 }
 

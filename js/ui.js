@@ -3,6 +3,9 @@
   'use strict';
 
   const { FOODS, MEALS, SOCIAL_POSTS, keyOf, addDays } = global.APP_DATA;
+  const { FOOD_CATEGORIES, HEALTHY_MEAL_TEMPLATES } = global.APP_FOODS || { FOOD_CATEGORIES: [], HEALTHY_MEAL_TEMPLATES: [] };
+  const { EXERCISES, CARDIO_ACTIVITIES } = global.APP_EXERCISES || { EXERCISES: [], CARDIO_ACTIVITIES: [] };
+  const { HEALTHY_HABITS, buildRoadmap, ADVICE_TOPICS } = global.APP_GUIDES || { HEALTHY_HABITS: [], buildRoadmap: () => ({ steps: [] }), ADVICE_TOPICS: [] };
   const Store = global.Store;
 
   function esc(value) {
@@ -19,83 +22,121 @@
     calendar: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/></svg>',
     target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
-    settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-4h.2a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.4 7 7.2 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3h4v.2a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4h-.2a1.7 1.7 0 0 0-1.6 1Z"/></svg>'
+    settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-4h.2a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.4 7 7.2 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3h4v.2a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4h-.2a1.7 1.7 0 0 0-1.6 1Z"/></svg>',
+    download: '<svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'
   };
 
   function foodThumb(food) {
     const emoji = food && food.emoji ? food.emoji : '🍽️';
-    const inner = food && food.photo ? `<img src="${esc(food.photo)}" alt="">` : emoji;
+    const photo = food && food.photo ? Store.resolveMedia(food.photo) : '';
+    const inner = photo ? `<img src="${esc(photo)}" alt="">` : emoji;
     return `<span class="food-emoji" aria-hidden="true">${inner}</span>`;
   }
 
-  function macroBar(name, value, target, accent) {
-    const pct = Math.min(100, Math.round((value / target) * 100));
+  function qualityBadges(food) {
+    if (!food) return '';
+    const out = [];
+    if (food.nutriscore) {
+      out.push(`<span class="badge-nutri ns-${esc(food.nutriscore.toLowerCase())}">Nutri ${esc(food.nutriscore)}</span>`);
+    }
+    if (food.nova === 4) {
+      out.push('<span class="badge-nova nova-4">NOVA 4</span>');
+    } else if (food.nova === 1) {
+      out.push('<span class="badge-nova nova-1">Natural</span>');
+    }
+    return out.join('');
+  }
+
+  function macroBar(name, value, target, colorClass) {
+    const safeTarget = Math.max(1, target || 1);
+    const pct = Math.min(100, Math.round((value / safeTarget) * 100));
     return `<div>
       <div class="macro-name">${name} <span>›</span></div>
       <div class="macro-value">${fmt(value)} <em>/ ${fmt(target)} g</em></div>
-      <div class="bar ${accent ? 'accent-bar' : ''}"><i style="width:${pct}%"></i></div>
+      <div class="bar ${colorClass || ''}"><i style="width:${pct}%"></i></div>
     </div>`;
   }
 
   function mealTotals(items) {
     return items.reduce((acc, entry) => {
       const n = Store.itemNutrition(entry);
-      acc.kcal += n.kcal; acc.p += n.p; acc.c += n.c; acc.g += n.g;
+      acc.kcal += n.kcal; acc.p += n.p; acc.c += n.c; acc.g += n.g; acc.fiber += n.fiber;
       return acc;
-    }, { kcal: 0, p: 0, c: 0, g: 0 });
+    }, { kcal: 0, p: 0, c: 0, g: 0, fiber: 0 });
   }
 
   /* ---------------- Plan ---------------- */
-  function renderPlan(selectedKey) {
+  function renderPlan(selectedKey, opts) {
     const s = Store.state;
+    const o = opts || {};
+    const weekAnchor = o.weekAnchor || new Date(selectedKey + 'T12:00:00');
     const day = Store.getDay(selectedKey);
     const totals = Store.totalsFor(selectedKey);
     const t = s.profile.targets;
-    const pct = Math.min(100, Math.round((totals.kcal / t.kcal) * 100));
+    const pct = Math.min(100, Math.round((totals.kcal / Math.max(1, t.kcal)) * 100));
+    const remaining = t.kcal - totals.kcal;
     const isToday = selectedKey === keyOf(new Date());
-    const headerLabel = isToday ? 'Hoy' : new Date(selectedKey + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' });
+    const headerLabel = isToday ? 'Hoy' : new Date(selectedKey + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
 
-    const week = Store.weekDays().map((d) => `
-      <button class="day ${d.key === selectedKey ? 'selected' : ''} ${d.today ? 'today' : ''}" type="button" data-action="select-day" data-date="${d.key}" aria-label="${d.label} ${d.num}">
+    const week = Store.weekDays(weekAnchor).map((d) => `
+      <button class="day ${d.key === selectedKey ? 'selected' : ''} ${d.today ? 'today' : ''} ${d.logged ? 'logged' : ''}" type="button" data-action="select-day" data-date="${d.key}" aria-label="${d.label} ${d.num}">
         <span class="day-label">${d.label}</span>
         <span class="day-num">${d.num}</span>
         <span class="day-dot"></span>
       </button>`).join('');
 
+    const installBtn = !o.standalone
+      ? `<button class="install-chip" type="button" data-action="open-install" aria-label="Instalar app en el celular">${ICONS.download}<span>Instalar</span></button>`
+      : '';
+
     const promo = s.bannerDismissed ? '' : `
       <div class="promo">
         <div>
-          <h3>Cuenta calorías desde tu primera comida</h3>
-          <button class="btn btn-sm" type="button" data-action="quick-add">Registrar ahora</button>
+          <h3>${o.standalone ? 'Registra comidas, agua y pasos hoy' : 'Descarga NutriPlan como app en tu celular'}</h3>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+            ${!o.standalone ? '<button class="btn btn-sm" type="button" data-action="open-install">📲 Instalar app</button>' : ''}
+            <button class="btn btn-sm ${o.standalone ? '' : 'btn-ghost'}" type="button" data-action="quick-add">Registrar comida</button>
+          </div>
         </div>
-        <span class="emoji" aria-hidden="true">📅🔥</span>
+        <span class="emoji" aria-hidden="true">${o.standalone ? '🥗🔥' : '📲🥗'}</span>
         <button class="btn-icon btn-close" type="button" data-action="dismiss-banner" aria-label="Cerrar aviso">×</button>
       </div>`;
 
-    const visibleMeals = MEALS.filter((m) => m.id !== 'snack2' || day.meals.snack2.length);
-    const meals = visibleMeals.map((meal) => {
-      const items = day.meals[meal.id];
+    const prevKey = keyOf(addDays(new Date(selectedKey + 'T12:00:00'), -1));
+    const prevDay = Store.getDay(prevKey);
+
+    const meals = MEALS.map((meal) => {
+      const items = day.meals[meal.id] || [];
       const mt = mealTotals(items);
+      const hasPrev = (prevDay.meals[meal.id] || []).length > 0;
       const rows = items.map((entry, index) => {
         const food = Store.foodById(entry.id);
         const n = Store.itemNutrition(entry);
+        const qtyDesc = entry.unit && entry.count ? `${entry.count} ${entry.unit} (${entry.grams} g)` : `${entry.grams} g`;
         return `<div class="food-item">
           ${foodThumb(food)}
-          <div class="grow">
+          <button class="food-item-edit grow" type="button" data-action="edit-food-entry" data-meal="${meal.id}" data-index="${index}" aria-label="Editar ${esc(food ? food.name : 'alimento')}">
             <div class="food-name">${esc(food ? food.name : entry.id)}</div>
-            <div class="food-detail">${esc(entry.unit || entry.grams + ' g')} · ${n.p}P / ${n.c}C / ${n.g}G</div>
-          </div>
+            <div class="food-detail">${esc(qtyDesc)} · ${n.p}P / ${n.c}C / ${n.g}G${n.fiber ? ` · ${n.fiber}g fibra` : ''}</div>
+          </button>
           <span class="food-kcal">${fmt(n.kcal)} kcal</span>
           <button class="remove-food" type="button" data-action="remove-food" data-meal="${meal.id}" data-index="${index}" aria-label="Quitar ${esc(food ? food.name : 'alimento')}">×</button>
         </div>`;
       }).join('');
+      const protBadge = mt.p >= 20 ? '<span class="meal-badge">✓ buena proteína</span>' : '';
+      const copyBtn = !items.length && hasPrev
+        ? `<button class="btn btn-ghost btn-xs" type="button" data-action="copy-yesterday" data-meal="${meal.id}">📋 Copiar ayer</button>`
+        : '';
       return `<section class="card meal">
         <div class="meal-head">
           <div>
-            <div class="meal-title">${meal.label}</div>
+            <div class="meal-title">${meal.label} ${protBadge}</div>
             <div class="meal-sub">${mt.kcal ? `🔥 ${fmt(mt.kcal)} kcal • ${fmt(mt.p)} P | ${fmt(mt.c)} C | ${fmt(mt.g)} G` : 'Sin registrar'}</div>
           </div>
-          <button class="meal-more" type="button" data-action="add-food" data-meal="${meal.id}" aria-label="Agregar a ${meal.label}">⋯</button>
+          <div class="row" style="gap:6px">
+            ${copyBtn}
+            <button class="meal-more" type="button" data-action="add-food" data-meal="${meal.id}" aria-label="Agregar a ${meal.label}">⋯</button>
+          </div>
         </div>
         ${rows}
         <button class="add-row" type="button" data-action="add-food" data-meal="${meal.id}" aria-label="Agregar alimento a ${meal.label}">+</button>
@@ -103,61 +144,280 @@
     }).join('');
 
     const finishDisabled = totals.kcal === 0 || day.finished;
+    const stepsPct = Math.min(100, Math.round((day.steps / Math.max(1000, s.profile.stepsGoal || 8000)) * 100));
+    const fiberGoal = t.fiber || 25;
+    const fiberPct = Math.min(100, Math.round((totals.fiber / fiberGoal) * 100));
 
     return `
       <div class="plan-header">
-        <button class="btn-ghost" style="border:0;background:none;color:var(--text);padding:0;font-size:32px;font-weight:700;letter-spacing:-.03em;display:flex;align-items:center;gap:6px" type="button" data-action="go-today">${esc(headerLabel)} <span class="muted" style="font-size:20px">⌄</span></button>
+        <button class="btn-ghost" style="border:0;background:none;color:var(--text);padding:0;font-size:28px;font-weight:700;letter-spacing:-.03em;display:flex;align-items:center;gap:6px" type="button" data-action="go-today">${esc(headerLabel)} <span class="muted" style="font-size:18px">⌄</span></button>
         <div class="header-actions">
+          ${installBtn}
           <button class="metric-chip" type="button" data-action="water" aria-label="Registrar vaso de agua">${ICONS.drop}<span>${day.water}</span></button>
           <button class="avatar" type="button" data-action="settings" aria-label="Ajustes">${esc(s.profile.name.charAt(0).toUpperCase())}</button>
         </div>
       </div>
 
-      <div class="week">${week}</div>
+      <div class="week-nav">
+        <button class="week-arrow" type="button" data-action="shift-week" data-dir="-7" aria-label="Semana anterior">‹</button>
+        <div class="week grow">${week}</div>
+        <button class="week-arrow" type="button" data-action="shift-week" data-dir="7" aria-label="Semana siguiente">›</button>
+      </div>
       ${promo}
 
       <section class="card">
         <div class="kcal-head">
           <button class="btn-icon edit" type="button" data-action="edit-targets" aria-label="Editar objetivos">${ICONS.edit}</button>
-          <div class="kcal-label">kcal ›</div>
+          <div class="kcal-label">Calorías de hoy ›</div>
           <div class="kcal-value"><span class="consumed">${fmt(totals.kcal)}</span> / ${fmt(t.kcal)}</div>
           <button class="more" type="button" data-action="edit-targets" aria-label="Más opciones de calorías">···</button>
+        </div>
+        <div class="center" style="margin:6px 0 8px">
+          <span class="pill-stat ${remaining < 0 ? 'warn' : ''}">${remaining >= 0 ? `Te quedan ${fmt(remaining)} kcal` : `Excediste por ${fmt(Math.abs(remaining))} kcal`}</span>
+          ${totals.exerciseKcal ? `<span class="pill-stat green">+${fmt(totals.exerciseKcal)} kcal activos</span>` : ''}
         </div>
         <svg class="gauge" viewBox="0 0 300 64" aria-label="${pct}% del objetivo calórico">
           <path class="track" pathLength="100" d="M 18 54 Q 150 -6 282 54"/>
           <path class="fill" pathLength="100" stroke-dasharray="${pct} 100" d="M 18 54 Q 150 -6 282 54"/>
         </svg>
-        <div class="gauge-labels"><span>${fmt(t.kcal * 0.9)}</span><span>${fmt(t.kcal * 1.1)}</span></div>
+        <div class="gauge-labels"><span>${fmt(t.kcal * 0.9)}</span><span>Rango óptimo</span><span>${fmt(t.kcal * 1.1)}</span></div>
         <div class="macros">
-          ${macroBar('Proteínas', totals.p, t.p)}
+          ${macroBar('Proteínas', totals.p, t.p, 'protein-bar')}
           ${macroBar('Carbs', totals.c, t.c)}
           ${macroBar('Grasas', totals.g, t.g)}
         </div>
-        <button class="btn" type="button" data-action="finish-day" ${finishDisabled ? 'disabled' : ''}>${day.finished ? '✓ Día terminado' : '+ Terminar Día'}</button>
+        <div class="health-strip">
+          <div class="grow">
+            <div class="row-between tiny muted"><span>🌿 Fibra</span><strong>${totals.fiber} / ${fiberGoal} g</strong></div>
+            <div class="bar green-bar" style="margin-top:5px"><i style="width:${fiberPct}%"></i></div>
+          </div>
+          <div class="produce-pill">🥗 ${totals.produceServings} / 5 veg-frutas</div>
+        </div>
+        <button class="btn" style="margin-top:16px" type="button" data-action="finish-day" ${finishDisabled ? 'disabled' : ''}>${day.finished ? '✓ Día terminado' : '+ Terminar Día'}</button>
       </section>
+
+      <div class="quick-activity-grid">
+        <div class="card mini-act-card">
+          <div class="row-between">
+            <button class="mini-act-btn" type="button" data-action="steps-modal">
+              <span class="tiny muted">👣 Pasos hoy</span>
+              <strong>${fmt(day.steps)} <em class="tiny muted">/ ${fmt(s.profile.stepsGoal)}</em></strong>
+            </button>
+            <button class="btn btn-ghost btn-xs" type="button" data-action="add-steps" data-steps="1000">+1k</button>
+          </div>
+          <div class="bar accent-bar" style="margin-top:8px"><i style="width:${stepsPct}%"></i></div>
+        </div>
+        <button class="card mini-act-card mini-act-link" type="button" data-action="go-tab" data-tab="entreno">
+          <span class="tiny muted">🏋️ Movimiento</span>
+          <strong>${day.workouts.length ? `${day.workouts.length} sesión · ${day.workouts.reduce((a, w) => a + w.durationMin, 0)}m` : (s.activeWorkout ? 'En curso…' : 'Registrar entreno')}</strong>
+          <span class="tiny accent">${day.workouts.length ? `${fmt(day.workouts.reduce((a, w) => a + w.kcal, 0))} kcal quemadas ›` : 'Ir a Entreno ›'}</span>
+        </button>
+      </div>
 
       <div class="stack">${meals}</div>`;
   }
 
-  /* ---------------- Progreso ---------------- */
-  function weightChart(weights) {
-    const points = weights.slice(-6);
-    if (points.length < 2) return '<div class="small muted center" style="padding:30px 0">Registra tu peso para ver la curva.</div>';
-    const values = points.map((p) => p.kg);
-    const min = Math.min(...values) - 0.6;
-    const max = Math.max(...values) + 0.6;
-    const range = Math.max(0.1, max - min);
-    const coords = points.map((p, i) => {
-      const x = 6 + (i / (points.length - 1)) * 88;
-      const y = 58 - ((p.kg - min) / range) * 46;
-      return { x, y, date: p.date };
+  /* ---------------- Entreno ---------------- */
+  function renderActiveWorkout(aw) {
+    const elapsedMin = Math.max(0, Math.floor((Date.now() - aw.startedAt) / 60000));
+    let totalSets = 0;
+    let doneSets = 0;
+    let volume = 0;
+    aw.exercises.forEach((ex) => {
+      ex.sets.forEach((st) => {
+        totalSets++;
+        if (st.done) {
+          doneSets++;
+          volume += (Number(st.weight) || 0) * (Number(st.reps) || 0);
+        }
+      });
     });
-    const line = coords.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-    const area = `${line} L ${coords[coords.length - 1].x.toFixed(1)} 64 L ${coords[0].x.toFixed(1)} 64 Z`;
-    return `<svg viewBox="0 0 100 66" preserveAspectRatio="none" aria-label="Evolución del peso">
-      <defs><linearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffc400" stop-opacity=".45"/><stop offset="100%" stop-color="#ffc400" stop-opacity="0"/></linearGradient></defs>
-      <path class="area" d="${area}"/><path class="line" d="${line}" vector-effect="non-scaling-stroke"/>
-      ${coords.map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.3" fill="#ffc400" vector-effect="non-scaling-stroke"/>`).join('')}
+
+    const restLeft = aw.restEndsAt > Date.now() ? Math.ceil((aw.restEndsAt - Date.now()) / 1000) : 0;
+    const mm = String(Math.floor(restLeft / 60)).padStart(2, '0');
+    const ss = String(restLeft % 60).padStart(2, '0');
+
+    const restBar = `
+      <div class="card rest-bar ${restLeft ? 'active' : ''}" id="rest-timer-bar">
+        <div>
+          <div class="tiny muted">Temporizador de descanso</div>
+          <strong id="rest-countdown" style="font-size:20px">${restLeft ? `⏱️ ${mm}:${ss}` : 'Listo para serie'}</strong>
+        </div>
+        <div class="row" style="gap:6px">
+          ${restLeft
+            ? `<button class="btn btn-ghost btn-xs" type="button" data-action="rest-adj" data-sec="-15">-15s</button>
+               <button class="btn btn-ghost btn-xs" type="button" data-action="rest-adj" data-sec="15">+15s</button>
+               <button class="btn btn-ghost btn-xs" type="button" data-action="rest-clear">Saltar</button>`
+            : `<button class="btn btn-ghost btn-xs" type="button" data-action="rest-start" data-sec="60">60s</button>
+               <button class="btn btn-ghost btn-xs" type="button" data-action="rest-start" data-sec="90">90s</button>
+               <button class="btn btn-ghost btn-xs" type="button" data-action="rest-start" data-sec="120">2m</button>`}
+        </div>
+      </div>`;
+
+    const exerciseCards = aw.exercises.map((ex, exIdx) => {
+      const prev = Store.lastPerformanceFor(ex.id);
+      const prevText = prev ? `Última vez: ${prev.weight} kg × ${prev.reps}` : 'Sin registro previo · enfócate en técnica';
+      const setRows = ex.sets.map((st, sIdx) => `
+        <div class="set-row ${st.done ? 'done' : ''}">
+          <span class="set-num">${sIdx + 1}</span>
+          <input class="set-input" type="number" min="0" max="500" step="0.5" value="${st.weight}" data-set-field="weight" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Peso serie ${sIdx + 1}">
+          <input class="set-input" type="number" min="0" max="200" step="1" value="${st.reps}" data-set-field="reps" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Reps serie ${sIdx + 1}">
+          <button class="set-check ${st.done ? 'on' : ''}" type="button" data-action="toggle-set" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Completar serie ${sIdx + 1}">${st.done ? '✓' : '○'}</button>
+        </div>`).join('');
+
+      return `<section class="card ex-card">
+        <div class="row-between">
+          <div>
+            <h3>${esc(ex.name)}</h3>
+            <div class="tiny muted">${esc(ex.muscle)} · ${esc(ex.equipment)} · ${esc(prevText)}</div>
+          </div>
+          <div class="row" style="gap:6px">
+            ${ex.tip ? `<button class="btn-icon" type="button" data-action="ex-tip" data-tip="${esc(ex.tip)}" aria-label="Ver técnica">?</button>` : ''}
+            <button class="btn-icon" type="button" data-action="remove-active-ex" data-ex="${exIdx}" aria-label="Quitar ejercicio">×</button>
+          </div>
+        </div>
+        <div class="set-head"><span>Serie</span><span>kg</span><span>Reps</span><span>Listo</span></div>
+        ${setRows}
+        <button class="btn btn-ghost btn-sm" type="button" data-action="add-set" data-ex="${exIdx}" style="margin-top:10px;width:100%">+ Añadir serie</button>
+      </section>`;
+    }).join('');
+
+    return `
+      <div class="plan-header">
+        <div>
+          <div class="tiny accent bold">ENTRENO EN CURSO</div>
+          <h2 style="margin-top:2px">${esc(aw.name)}</h2>
+        </div>
+        <button class="btn btn-sm" type="button" data-action="finish-workout">Terminar ✓</button>
+      </div>
+      <div class="workout-stats-row">
+        <div><span class="tiny muted">Duración</span><strong id="workout-elapsed">${elapsedMin} min</strong></div>
+        <div><span class="tiny muted">Series</span><strong>${doneSets}/${totalSets}</strong></div>
+        <div><span class="tiny muted">Volumen</span><strong>${fmt(volume)} kg</strong></div>
+      </div>
+      ${restBar}
+      <div class="stack" style="margin-top:14px">
+        ${exerciseCards || '<div class="card center muted">Agrega tu primer ejercicio para comenzar.</div>'}
+      </div>
+      <button class="btn btn-ghost" type="button" data-action="open-ex-picker" style="margin-top:14px">+ Agregar ejercicio</button>
+      <button class="btn btn-ghost" type="button" data-action="discard-workout" style="margin-top:10px;color:#ff8a8a">Descartar entreno</button>`;
+  }
+
+  function renderEntreno(selectedKey) {
+    const s = Store.state;
+    if (s.activeWorkout) return renderActiveWorkout(s.activeWorkout);
+
+    const day = Store.getDay(selectedKey);
+    const fitness = Store.weeklyFitnessSummary();
+    const stepsPct = Math.min(100, Math.round((day.steps / Math.max(1000, s.profile.stepsGoal || 8000)) * 100));
+    const activePct = Math.min(100, Math.round((fitness.activeMinutes / fitness.whoGoalMin) * 100));
+    const strengthGoal = s.profile.trainDays || 3;
+    const kmEst = (day.steps * 0.00075).toFixed(1);
+    const burn = Store.exerciseBurnFor(selectedKey);
+
+    const todayWorkouts = (day.workouts || []).map((w) => `
+      <div class="food-item">
+        <span class="food-emoji" aria-hidden="true">${w.type === 'fuerza' ? '🏋️' : '🏃'}</span>
+        <div class="grow">
+          <div class="food-name">${esc(w.name)}</div>
+          <div class="food-detail">${w.durationMin} min · ~${fmt(w.kcal)} kcal</div>
+        </div>
+        <button class="remove-food" type="button" data-action="remove-day-workout" data-id="${esc(w.id)}" aria-label="Eliminar entreno">×</button>
+      </div>`).join('');
+
+    const routines = Store.allRoutines().map((rt) => {
+      const exNames = rt.exercises.map((id) => Store.exerciseById(id)?.name).filter(Boolean).slice(0, 4).join(' · ');
+      return `<article class="card routine-card">
+        <div class="row-between" style="align-items:flex-start">
+          <div>
+            <h3>${esc(rt.name)}</h3>
+            <div class="tiny accent" style="margin-top:3px">${esc(rt.level)} · ~${rt.durationMin} min · ${rt.exercises.length} ejercicios</div>
+          </div>
+          <button class="btn btn-sm" type="button" data-action="start-workout" data-routine="${esc(rt.id)}">Iniciar</button>
+        </div>
+        <p class="small muted" style="margin-top:8px">${esc(rt.goal)}</p>
+        <div class="tiny faint" style="margin-top:8px">${esc(exNames)}${rt.exercises.length > 4 ? '…' : ''}</div>
+      </article>`;
+    }).join('');
+
+    const history = (s.workouts || []).slice(0, 6).map((w) => `
+      <button class="food-row" type="button" data-action="workout-detail" data-id="${esc(w.id)}">
+        <span class="food-emoji" aria-hidden="true">${w.type === 'fuerza' ? '🏋️' : '🏃'}</span>
+        <span class="food-info">
+          <strong>${esc(w.name)} ${w.prs ? `<span class="badge-nutri ns-a">🏆 ${w.prs} PR</span>` : ''}</strong>
+          <small>${esc(w.date)} · ${w.durationMin} min · ${fmt(w.kcal)} kcal${w.volumeKg ? ` · ${fmt(w.volumeKg)} kg vol` : ''}</small>
+        </span>
+      </button>`).join('');
+
+    return `
+      <div class="plan-header">
+        <div>
+          <h1>Entreno</h1>
+          <div class="small muted">Fuerza, cardio y pasos diarios (NEAT)</div>
+        </div>
+        <button class="btn btn-sm" type="button" data-action="start-workout" data-routine="">+ Libre</button>
+      </div>
+
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="tiny muted">OBJETIVO SEMANAL OMS</div>
+            <strong style="font-size:18px">${fitness.activeMinutes} / ${fitness.whoGoalMin} min activos</strong>
+          </div>
+          <span class="pill-stat green">🏋️ ${fitness.strengthSessions}/${strengthGoal} fuerza</span>
+        </div>
+        <div class="bar green-bar" style="margin:10px 0"><i style="width:${activePct}%"></i></div>
+        <div class="row-between tiny muted">
+          <span>🔥 ${fmt(fitness.totalKcalBurned)} kcal activas esta semana</span>
+          <span>Promedio: ${fmt(fitness.avgSteps)} pasos/día</span>
+        </div>
+      </section>
+
+      <section class="card" style="margin-top:14px">
+        <div class="row-between">
+          <div>
+            <div class="tiny muted">PASOS DE HOY (NEAT)</div>
+            <strong style="font-size:22px">${fmt(day.steps)} <span class="small muted">/ ${fmt(s.profile.stepsGoal)}</span></strong>
+            <div class="tiny muted" style="margin-top:2px">≈ ${kmEst} km · ~${fmt(burn.stepsKcal)} kcal quemadas</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="steps-modal">Editar</button>
+        </div>
+        <div class="bar accent-bar" style="margin:12px 0"><i style="width:${stepsPct}%"></i></div>
+        <div class="row" style="gap:8px">
+          <button class="btn btn-ghost btn-sm grow" type="button" data-action="add-steps" data-steps="1000">+1.000 pasos</button>
+          <button class="btn btn-ghost btn-sm grow" type="button" data-action="add-steps" data-steps="2500">+2.500 pasos</button>
+          <button class="btn btn-sm" type="button" data-action="cardio-modal">🏃 + Cardio</button>
+        </div>
+      </section>
+
+      ${todayWorkouts ? `<div class="section-head"><h2>Hoy entrenaste</h2></div><section class="card">${todayWorkouts}</section>` : ''}
+
+      <div class="section-head"><h2>Rutinas guiadas</h2><button class="btn btn-ghost btn-xs" type="button" data-action="new-routine">+ Crear rutina</button></div>
+      <div class="stack">${routines}</div>
+
+      <div class="section-head"><h2>Historial reciente</h2></div>
+      <div class="stack" style="gap:8px">${history || '<div class="card small muted center">Todavía no registraste sesiones. ¡Inicia una rutina arriba!</div>'}</div>`;
+  }
+
+  /* ---------------- Progreso ---------------- */
+  function weightChart(emaList) {
+    const points = emaList.slice(-8);
+    if (points.length < 2) return '<div class="small muted center" style="padding:30px 0">Registra tu peso para ver la tendencia real.</div>';
+    const values = points.flatMap((p) => [p.kg, p.trend]);
+    const min = Math.min(...values) - 0.5;
+    const max = Math.max(...values) + 0.5;
+    const range = Math.max(0.2, max - min);
+    const coords = points.map((p, i) => ({
+      x: 6 + (i / (points.length - 1)) * 88,
+      y: 58 - ((p.kg - min) / range) * 46,
+      ty: 58 - ((p.trend - min) / range) * 46
+    }));
+    const trendLine = coords.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.ty.toFixed(1)}`).join(' ');
+    const area = `${trendLine} L ${coords[coords.length - 1].x.toFixed(1)} 64 L ${coords[0].x.toFixed(1)} 64 Z`;
+    return `<svg viewBox="0 0 100 66" preserveAspectRatio="none" aria-label="Evolución del peso y tendencia">
+      <defs><linearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffc400" stop-opacity=".42"/><stop offset="100%" stop-color="#ffc400" stop-opacity="0"/></linearGradient></defs>
+      <path class="area" d="${area}"/><path class="line" d="${trendLine}" vector-effect="non-scaling-stroke"/>
+      ${coords.map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.4" fill="#ffffff" opacity=".75" vector-effect="non-scaling-stroke"/>`).join('')}
     </svg>`;
   }
 
@@ -169,7 +429,7 @@
       const key = keyOf(date);
       return { label: new Intl.DateTimeFormat('es-ES', { weekday: 'short' }).format(date).slice(0, 2), value: Store.totalsFor(key).kcal };
     });
-    const max = Math.max(s.profile.targets.kcal, ...days.map((d) => d.value));
+    const max = Math.max(s.profile.targets.kcal, ...days.map((d) => d.value), 1);
     return days.map((d, i) => `<div class="chart-col ${i === 6 ? 'last' : ''}" title="${fmt(d.value)} kcal">
       <i style="height:${Math.max(4, (d.value / max) * 58)}px"></i><span>${esc(d.label)}</span>
     </div>`).join('');
@@ -183,11 +443,11 @@
       return { key, label: date.getDate(), value: Store.totalsFor(key).kcal };
     });
     const max = Math.max(Store.state.profile.targets.kcal, ...days.map((d) => d.value), 1);
-    const coords = days.map((d, i) => {
-      const x = 4 + (i / 13) * 92;
-      const y = 56 - (d.value / max) * 48;
-      return { x, y, value: d.value, label: d.label };
-    });
+    const coords = days.map((d, i) => ({
+      x: 4 + (i / 13) * 92,
+      y: 56 - (d.value / max) * 48,
+      value: d.value
+    }));
     const line = coords.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
     const logged = days.filter((d) => d.value > 0);
     const average = logged.length ? Math.round(logged.reduce((sum, d) => sum + d.value, 0) / logged.length) : 0;
@@ -201,52 +461,74 @@
   function renderProgreso() {
     const s = Store.state;
     const proj = Store.projection();
+    const ema = Store.emaWeights();
     const days = Store.weekDays();
     const streak = Store.streak();
     const week = Store.weeklySummary();
+    const checkin = Store.adaptiveCheckIn();
+
     const streakCard = `
       <section class="card streak-card">
         <div class="streak-title"><span aria-hidden="true">🔥</span> <strong>${streak}</strong> días de racha</div>
-        <p class="small muted">${week.average ? `Promedio semanal: ${fmt(week.average)} kcal/día` : 'Registra comidas para empezar tu racha'}</p>
+        <p class="small muted">${week.average ? `Promedio semanal: ${fmt(week.average)} kcal/día · ${week.avgProtein} g prot/día` : 'Registra comidas para empezar tu racha'}</p>
         <div class="streak-week">
           ${week.days.map((d) => `<div class="streak-day ${d.logged ? 'on' : ''}" title="${d.num}: ${d.kcal ? fmt(d.kcal) + ' kcal' : 'sin registrar'}"><span>${d.label}</span><i></i></div>`).join('')}
         </div>
       </section>`;
+
+    const adaptiveCard = `
+      <section class="card" style="margin-top:14px">
+        <div class="row-between">
+          <div>
+            <div class="tiny accent bold">COACH ADAPTATIVO SEMANAL</div>
+            <h3 style="margin-top:2px">${checkin.ready ? esc(checkin.title) : 'Calibrando tu metabolismo'}</h3>
+          </div>
+          <span aria-hidden="true" style="font-size:24px">${checkin.ready ? (checkin.canApply ? '⚖️' : '✅') : '📊'}</span>
+        </div>
+        <p class="small muted" style="margin-top:8px">${esc(checkin.ready ? checkin.detail : checkin.message)}</p>
+        ${checkin.canApply ? `<button class="btn btn-sm" style="margin-top:12px" type="button" data-action="apply-adaptive" data-kcal="${checkin.recommendedKcal}">Aplicar ajuste (${fmt(checkin.recommendedKcal)} kcal/día)</button>` : ''}
+      </section>`;
+
     const scoreCols = days.map((d) => {
       const score = Store.scoreFor(d.key);
       return `<div class="score-day"><span>${d.label}</span><div class="score-pill" title="${score ? score + '/100' : 'Sin datos'}"><i style="width:${score || 0}%"></i></div></div>`;
     }).join('');
 
-    const photos = s.photos.slice(0, 4).map((p) => `<img src="${esc(p.src)}" alt="Foto de progreso del ${esc(p.date)}">`).join('');
+    const photos = s.photos.slice(0, 4).map((p) => `<img src="${esc(Store.resolveMedia(p.src))}" alt="Foto de progreso del ${esc(p.date)}">`).join('');
     const metrics = s.metrics.slice(-3).map((m) => `<div class="mini-row"><span>${esc(m.name)}</span><strong>${esc(m.value)} ${esc(m.unit)}</strong></div>`).join('');
 
     return `
       ${streakCard}
-      <section class="connect" style="margin-top:16px">
+      <section class="connect" style="margin-top:14px">
         <div>
-          <h2>Peso y báscula</h2>
-          <p>Registra tu peso cada semana para ver la tendencia real.</p>
+          <h2>Peso y tendencia real</h2>
+          <p>Actual: <strong>${proj.current} kg</strong> · Tendencia: <strong>${proj.trend} kg</strong></p>
           <button class="btn btn-sm" type="button" data-action="weight">Registrar peso</button>
         </div>
         <span class="connect-art" aria-hidden="true">⚖️</span>
       </section>
 
+      ${adaptiveCard}
+
       <div class="section-head"><h2>Score Nutricional</h2><button class="link-arrow" type="button" data-action="score-detail" aria-label="Ver detalle del score">›</button></div>
       <section class="card score-card">
         <div class="score-week">${scoreCols}</div>
-        <div class="score-note"><span aria-hidden="true">💡</span><span>Sigue registrando comidas para descubrir información sobre tu semana.</span></div>
+        <div class="score-note"><span aria-hidden="true">💡</span><span>Evalúa calorías, proteínas, fibra (≥25g), frutas/verduras, hidratación y movimiento.</span></div>
       </section>
 
       <div class="section-head"><h2>Objetivo</h2><button class="link-arrow" type="button" data-action="weight" aria-label="Editar objetivo">›</button></div>
       <section class="card goal-card">
         <h3>${s.profile.emoji} ${esc(s.profile.goal)}</h3>
         <div class="goal-numbers">
-          <strong>${fmt(proj.current)} kg</strong>
+          <strong>${proj.current} kg</strong>
           <span class="accent">${ICONS.target}</span>
-          <strong>${fmt(proj.goal)} kg</strong>
+          <strong>${proj.goal} kg</strong>
         </div>
         <div class="bar accent-bar"><i style="width:${Math.round(proj.progress * 100)}%"></i></div>
-        <div class="goal-meta"><span>${ICONS.calendar} Llegarás en</span><strong>${proj.weeks} semanas</strong></div>
+        <div class="goal-meta">
+          <span>${ICONS.calendar} ${proj.reached ? '¡Objetivo alcanzado!' : 'Meta estimada'}</span>
+          <strong>${proj.reached ? 'Mantener hábitos 🎉' : `${proj.weeks} sem (${proj.remaining} kg)`}</strong>
+        </div>
         <button class="btn" type="button" data-action="weight">+ Actualizar Progreso</button>
       </section>
 
@@ -265,8 +547,9 @@
         <section class="card stat">
           <div class="stat-title"><span class="ico">🏋️</span> Peso Balanza</div>
           <div style="margin-top:auto">
-            <div style="font-size:24px;font-weight:700">${fmt(proj.current)}<span style="font-size:14px">kg</span></div>
-            <div class="stat-line">${weightChart(s.weights)}</div>
+            <div style="font-size:24px;font-weight:700">${proj.current}<span style="font-size:14px"> kg</span></div>
+            <div class="tiny muted">Tendencia: ${proj.trend} kg</div>
+            <div class="stat-line">${weightChart(ema)}</div>
             <div class="row" style="justify-content:space-between;font-size:11px;color:var(--faint)">
               ${s.weights.slice(-4).map((w) => `<span>${w.date.slice(8)}</span>`).join('')}
             </div>
@@ -283,14 +566,14 @@
           <div class="stat-cta" style="margin-top:auto">
             <span class="ico">🧮</span>
             <button class="btn btn-ghost btn-sm" type="button" data-action="metric" style="width:100%;margin-bottom:10px">Agregar métrica</button>
-            ${metrics ? `<div class="mini-list">${metrics}</div>` : '<span>Registra medidas corporales</span>'}
+            ${metrics ? `<div class="mini-list">${metrics}</div>` : '<span>Registra cintura u otras medidas</span>'}
           </div>
         </section>
       </div>`;
   }
 
-  /* ---------------- Social ---------------- */
-  function renderSocial() {
+  /* ---------------- Guía (Mi Ruta + Consejos + Comunidad) ---------------- */
+  function renderSocialBody() {
     const s = Store.state;
     const stories = ['🧑🏽‍🦱', '🧔🏽', '👩🏻‍🦰', '👨🏽‍🦱', '👩🏽‍🦱', '🧑🏼']
       .map((avatar, index) => `<button class="story" type="button" data-action="story" data-index="${index}" aria-label="Ver historia"><span class="story-ring"><span>${avatar}</span></span><span>Nuevo</span></button>`).join('');
@@ -302,7 +585,7 @@
         <button class="btn btn-ghost btn-sm" type="button" data-action="delete-post" data-post="${post.id}">Eliminar</button>
       </div>
       <p class="post-body">${esc(post.text)}</p>
-      ${post.photo ? `<img src="${esc(post.photo)}" alt="Foto de la publicación" style="width:100%;border-radius:14px;margin-bottom:12px">` : ''}
+      ${post.photo ? `<img src="${esc(Store.resolveMedia(post.photo))}" alt="Foto de la publicación" style="width:100%;border-radius:14px;margin-bottom:12px">` : ''}
       <span class="post-tag">#${esc(post.tag)}</span>
     </article>`).join('');
 
@@ -328,33 +611,144 @@
     }).join('');
 
     return `
-      <div class="social-header"><h1>Social</h1><div class="row"><button class="btn-icon" type="button" data-action="search" aria-label="Buscar">${ICONS.search}</button><button class="btn-icon" type="button" data-action="new-post" aria-label="Nueva publicación">+</button></div></div>
+      <div class="row-between" style="margin-bottom:12px">
+        <span class="small muted">Comparte logros e ideas saludables</span>
+        <div class="row" style="gap:8px">
+          <button class="btn-icon" type="button" data-action="search" aria-label="Buscar">${ICONS.search}</button>
+          <button class="btn-icon" type="button" data-action="new-post" aria-label="Nueva publicación">+</button>
+        </div>
+      </div>
       <div class="stories">${stories}</div>
       <div class="stack" style="margin-top:12px">${ownPosts}${posts}</div>`;
+  }
+
+  function renderGuia(subtab, selectedKey) {
+    const activeSub = ['ruta', 'consejos', 'comunidad'].includes(subtab) ? subtab : 'ruta';
+    const s = Store.state;
+    const proj = Store.projection();
+    const day = Store.getDay(selectedKey);
+    const habitsDone = Store.habitStatus(selectedKey);
+    const roadmap = buildRoadmap(s.profile, proj);
+
+    let body = '';
+    if (activeSub === 'ruta') {
+      const habitsHtml = HEALTHY_HABITS.map((h) => {
+        const on = !!habitsDone[h.id];
+        return `<button class="habit-row ${on ? 'on' : ''}" type="button" data-action="toggle-habit" data-habit="${h.id}">
+          <span class="habit-check">${on ? '✓' : ''}</span>
+          <span class="grow">
+            <strong>${esc(h.label)}</strong>
+            <small>${esc(h.detail)}</small>
+          </span>
+        </button>`;
+      }).join('');
+
+      const stepsHtml = (roadmap.steps || []).map((st) => `
+        <article class="card step-card">
+          <div class="step-badge">Paso ${esc(st.n)}</div>
+          <h3 style="margin-top:8px">${esc(st.title)}</h3>
+          <p class="small muted" style="margin-top:6px;line-height:1.5">${esc(st.body)}</p>
+        </article>`).join('');
+
+      body = `
+        <section class="card">
+          <div class="tiny accent bold">TU PERFIL METABÓLICO</div>
+          <h3 style="margin-top:4px">${s.profile.emoji} ${esc(s.profile.goal)}</h3>
+          <div class="meta-grid">
+            <div><span class="tiny muted">Metabolismo basal</span><strong>${fmt(roadmap.bmr)} kcal</strong></div>
+            <div><span class="tiny muted">Gasto total (TDEE)</span><strong>${fmt(roadmap.tdee)} kcal</strong></div>
+            <div><span class="tiny muted">Meta diaria</span><strong>${fmt(s.profile.targets.kcal)} kcal</strong></div>
+            <div><span class="tiny muted">IMC informativo</span><strong>${roadmap.bmi}</strong></div>
+          </div>
+          <p class="tiny muted" style="margin-top:10px">${esc(roadmap.bmiNote)}. Agua recomendada: ${roadmap.waterLiters} L/día · Fibra: ${s.profile.targets.fiber || 25} g/día.</p>
+        </section>
+
+        <div class="section-head"><h2>Checklist saludable de hoy</h2></div>
+        <section class="card">
+          <div class="row-between" style="margin-bottom:10px">
+            <span class="small muted">😴 Sueño anoche: <strong>${day.sleep ? day.sleep + ' h' : 'sin registrar'}</strong></span>
+            <div class="row" style="gap:6px">
+              <button class="btn btn-ghost btn-xs" type="button" data-action="set-sleep" data-hours="6.5">6.5h</button>
+              <button class="btn btn-ghost btn-xs" type="button" data-action="set-sleep" data-hours="7.5">7.5h</button>
+              <button class="btn btn-ghost btn-xs" type="button" data-action="set-sleep" data-hours="8.5">8.5h</button>
+            </div>
+          </div>
+          <div class="stack" style="gap:8px">${habitsHtml}</div>
+        </section>
+
+        <div class="section-head"><h2>¿Qué necesito para lograrlo?</h2></div>
+        <div class="stack">${stepsHtml}</div>`;
+    } else if (activeSub === 'consejos') {
+      const topicsHtml = ADVICE_TOPICS.map((t) => `
+        <article class="card">
+          <div class="row-between">
+            <span class="post-tag">${esc(t.tag)}</span>
+            <span style="font-size:22px" aria-hidden="true">${t.icon}</span>
+          </div>
+          <h3 style="margin-top:10px">${esc(t.title)}</h3>
+          <p class="small muted" style="margin-top:4px">${esc(t.summary)}</p>
+          <ul class="advice-list">${t.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}</ul>
+        </article>`).join('');
+
+      const tplHtml = HEALTHY_MEAL_TEMPLATES.map((tpl) => {
+        const mt = mealTotals(tpl.items);
+        return `<article class="card">
+          <div class="row-between" style="align-items:flex-start">
+            <div>
+              <h3>${esc(tpl.name)}</h3>
+              <div class="tiny accent" style="margin-top:3px">≈ ${fmt(mt.kcal)} kcal · ${Math.round(mt.p)}P / ${Math.round(mt.c)}C / ${Math.round(mt.g)}G · ${Math.round(mt.fiber)}g fibra</div>
+            </div>
+            <button class="btn btn-sm" type="button" data-action="apply-template" data-tpl="${esc(tpl.id)}">+ Sumar</button>
+          </div>
+          <p class="small muted" style="margin-top:8px">${esc(tpl.desc)}</p>
+        </article>`;
+      }).join('');
+
+      body = `
+        <div class="section-head" style="margin-top:8px"><h2>Ideas saludables listas para sumar</h2></div>
+        <div class="stack">${tplHtml}</div>
+        <div class="section-head"><h2>Guías prácticas y salud</h2></div>
+        <div class="stack">${topicsHtml}</div>`;
+    } else {
+      body = renderSocialBody();
+    }
+
+    return `
+      <div class="plan-header" style="margin-bottom:14px">
+        <h1>Guía</h1>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="recalc-profile">Ajustar meta</button>
+      </div>
+      <div class="segmented" role="tablist" aria-label="Secciones de guía">
+        <button class="seg-btn ${activeSub === 'ruta' ? 'active' : ''}" type="button" data-action="guia-sub" data-sub="ruta">Mi Ruta</button>
+        <button class="seg-btn ${activeSub === 'consejos' ? 'active' : ''}" type="button" data-action="guia-sub" data-sub="consejos">Consejos</button>
+        <button class="seg-btn ${activeSub === 'comunidad' ? 'active' : ''}" type="button" data-action="guia-sub" data-sub="comunidad">Comunidad</button>
+      </div>
+      ${body}`;
   }
 
   /* ---------------- Coach ---------------- */
   function coachHeadline() {
     const totals = Store.totalsFor(keyOf(new Date()));
     const t = Store.state.profile.targets;
-    if (!totals.kcal) return 'Registra tu primera comida';
+    if (!totals.kcal) return 'Registra tu primera comida o entreno';
     const names = { p: 'proteínas', c: 'carbohidratos', g: 'grasas' };
     const off = ['p', 'c', 'g'].filter((m) => totals[m] > t[m] * 1.15);
     const low = ['p', 'c', 'g'].filter((m) => totals[m] < t[m] * 0.4);
     if (off.length) return `${off.map((m) => names[m]).join(' y ')} por encima de tu objetivo`;
     if (low.length) return `Te faltan ${low.map((m) => names[m]).join(' y ')} hoy`;
-    return 'Ningún nutriente clave fuera de rango';
+    if (totals.fiber < 15) return 'Buen balance; suma más fibra y vegetales';
+    return 'Vas muy bien encaminado hoy';
   }
 
   function renderCoach(aiMode) {
     const chat = Store.state.chat.map((msg, index) => `<div class="bubble ${msg.role}">${esc(msg.text)}${msg.suggestion ? `<button class="suggestion-btn" type="button" data-action="coach-apply" data-index="${index}">✓ ${esc(msg.suggestion.label)}</button>` : ''}</div>`).join('');
     const badge = aiMode === 'gemini'
       ? '<span class="ai-badge">✨ IA activa (Gemini free)</span>'
-      : '<span class="ai-badge muted-badge">IA local · configura AI_API_KEY para Gemini</span>';
+      : '<span class="ai-badge muted-badge">Coach inteligente local (offline ready)</span>';
     return `
       <div class="coach-view">
         <div class="coach-top">
-          <button class="btn-icon" type="button" data-action="settings" aria-label="Menú">☰</button>
+          <button class="btn-icon" type="button" data-action="go-tab" data-tab="guia" aria-label="Abrir guía">☰</button>
           <h2>NutriPlan Coach</h2>
           <button class="btn-icon" type="button" data-action="settings" aria-label="Ajustes">${ICONS.settings}</button>
         </div>
@@ -366,22 +760,26 @@
             <button class="chip" type="button" data-action="coach-chip" data-prompt="cambiar mi desayuno">🔄 Cambiar mi desayuno</button>
             <button class="chip" type="button" data-action="coach-chip" data-prompt="armar lo que falta del día">📋 Armar lo que falta del día</button>
             <button class="chip" type="button" data-action="coach-chip" data-prompt="ideas para cena">👨‍🍳 Ideas para cena</button>
+            <button class="chip" type="button" data-action="coach-chip" data-prompt="qué entreno hago hoy">🏋️ Qué entreno hago hoy</button>
+            <button class="chip" type="button" data-action="coach-chip" data-prompt="cómo lograr mi objetivo y no estancarme">🎯 Pasos para lograr mi objetivo</button>
           </div>
         </div>
         <div class="chat-log" id="chat-log">${chat}</div>
         <form class="composer" id="coach-form">
           <button class="attach" type="button" data-action="attach" aria-label="Adjuntar foto">🖼️</button>
-          <input id="coach-input" type="text" placeholder="Preguntar a NutriPlan Coach" aria-label="Preguntar a NutriPlan Coach" autocomplete="off">
+          <input id="coach-input" type="text" placeholder="Pregunta sobre comidas, entreno o peso…" aria-label="Preguntar a NutriPlan Coach" autocomplete="off">
           <button class="send" id="coach-send" type="submit" aria-label="Enviar mensaje">↑</button>
         </form>
       </div>`;
   }
 
-  function render(tab, selectedKey, aiMode) {
-    if (tab === 'plan') return renderPlan(selectedKey);
+  function render(tab, selectedKey, opts) {
+    const o = opts || {};
+    if (tab === 'plan') return renderPlan(selectedKey, o);
+    if (tab === 'entreno') return renderEntreno(selectedKey);
     if (tab === 'progreso') return renderProgreso();
-    if (tab === 'social') return renderSocial();
-    return renderCoach(aiMode);
+    if (tab === 'guia') return renderGuia(o.guiaSubtab, selectedKey);
+    return renderCoach(o.aiMode);
   }
 
   /* ---------------- Modales ---------------- */
@@ -397,67 +795,197 @@
     </div>`;
   }
 
-  function foodRow(food, meal) {
+  function foodRow(food, meal, isOnline) {
     const fav = Store.state.favorites.includes(food.id);
-    return `<div class="food-pick-row">
-      <button class="food-row" type="button" data-action="pick-food" data-food="${food.id}" data-meal="${meal}">
+    const action = isOnline ? 'pick-online-food' : 'pick-food';
+    const sub = `${food.kcal} kcal · ${food.p}P / ${food.c}C / ${food.g}G${food.fiber ? ` · ${food.fiber}g fib` : ''}${food.brand ? ` · ${esc(food.brand)}` : ''}`;
+    return `<div class="food-pick-row" data-cat="${esc(food.category || '')}">
+      <button class="food-row" type="button" data-action="${action}" data-food="${esc(food.id)}" data-meal="${meal}">
         ${foodThumb(food)}
-        <span class="food-info"><strong>${esc(food.name)}</strong><small>${food.kcal} kcal · ${food.p}P / ${food.c}C / ${food.g}G por 100 g</small></span>
+        <span class="food-info">
+          <strong>${esc(food.name)} ${qualityBadges(food)}</strong>
+          <small>${sub} (100 g)</small>
+        </span>
       </button>
-      <button class="fav-btn ${fav ? 'on' : ''}" type="button" data-action="toggle-fav" data-food="${food.id}" data-meal="${meal}" aria-label="${fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}">${fav ? '★' : '☆'}</button>
+      ${isOnline ? '' : `<button class="fav-btn ${fav ? 'on' : ''}" type="button" data-action="toggle-fav" data-food="${esc(food.id)}" data-meal="${meal}" aria-label="${fav ? 'Quitar de favoritos' : 'Agregar a favoritos'}">${fav ? '★' : '☆'}</button>`}
     </div>`;
   }
 
   function addFood(meal) {
-    const all = [...Store.state.customFoods, ...FOODS];
+    const all = [...Store.state.customFoods, ...Store.state.cachedFoods, ...FOODS];
     const byId = (id) => all.find((food) => food.id === id);
     const favorites = Store.state.favorites.map(byId).filter(Boolean);
     const recents = Store.state.recentFoods.map(byId).filter(Boolean).filter((food) => !Store.state.favorites.includes(food.id));
     const section = (label, items) => items.length
-      ? `<div class="food-section-label">${label}</div>${items.map((food) => foodRow(food, meal)).join('')}`
+      ? `<div class="food-section-label">${label}</div>${items.map((food) => foodRow(food, meal, false)).join('')}`
       : '';
-    return shell('¿Qué has comido hoy?', 'Elige un alimento. No te preocupes por los pesos exactos: una estimación sirve.',
-      `<button class="btn btn-ghost" type="button" data-action="photo-food" data-meal="${meal}" style="margin-bottom:12px">📷 Registrar con una foto</button>
-       <input class="search-input" id="food-search" type="search" placeholder="Buscar alimento…" aria-label="Buscar alimento">
+    const catPills = FOOD_CATEGORIES.map((c, idx) => `<button class="cat-pill ${idx === 0 ? 'active' : ''}" type="button" data-action="filter-food-cat" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+    const mealLabel = (MEALS.find((m) => m.id === meal) || { label: 'Comida' }).label;
+    return shell(`Agregar a ${mealLabel}`, 'Busca en 70+ alimentos locales, millones en Open Food Facts, código de barras o crea el tuyo.',
+      `<div class="row" style="gap:8px;margin-bottom:12px">
+         <button class="btn btn-ghost btn-sm grow" type="button" data-action="barcode-modal" data-meal="${meal}">📷 Escanear código</button>
+         <button class="btn btn-ghost btn-sm grow" type="button" data-action="photo-food" data-meal="${meal}">➕ Crear alimento</button>
+       </div>
+       <div class="row" style="gap:8px;margin-bottom:10px">
+         <input class="search-input" style="margin-bottom:0;flex:1" id="food-search" type="search" placeholder="Ej. arroz, yogur griego, avena…" aria-label="Buscar alimento">
+         <button class="btn btn-sm" type="button" data-action="search-off" data-meal="${meal}" aria-label="Buscar en internet">🌐 Online</button>
+       </div>
+       <div class="cat-row">${catPills}</div>
+       <div id="off-results"></div>
        <div class="food-list" id="food-list">
          ${section('★ Favoritos', favorites)}
          ${section('🕐 Recientes', recents)}
-         ${section('Todos los alimentos', all)}
+         ${section('Alimentos verificados', all)}
        </div>`);
   }
 
-  function photoFood(meal) {
-    return shell('Registrar con foto', 'Sube una foto y estima los valores. Puedes aproximar: para eso está el coach.', `
-      <label class="photo-drop" for="food-photo-input">
-        <span id="food-photo-preview" class="photo-drop-inner">📷<small>Toca para elegir una foto</small></span>
-        <input id="food-photo-input" type="file" accept="image/*" hidden>
-      </label>
-      <label class="field"><span>Nombre del alimento</span><input id="photo-food-name" type="text" placeholder="Mi desayuno" maxlength="60"></label>
-      <label class="field"><span>Cantidad (g)</span><input id="photo-food-grams" type="number" min="1" max="3000" value="250"></label>
-      <div class="row">
-        <label class="field grow"><span>kcal</span><input id="photo-food-kcal" type="number" min="0" max="5000" placeholder="450"></label>
-        <label class="field grow"><span>Proteínas</span><input id="photo-food-p" type="number" min="0" placeholder="25"></label>
+  function barcodeScanner(meal) {
+    const hasDetector = 'BarcodeDetector' in window;
+    return shell('Escanear código de barras', 'Consulta gratuita en Open Food Facts (Nutri-Score, macros y grado NOVA).', `
+      <div class="scanner-box">
+        ${hasDetector ? `<video id="barcode-video" autoplay playsinline muted style="width:100%;max-height:220px;border-radius:14px;background:#000;display:none"></video>
+        <button class="btn btn-ghost" id="start-cam-btn" type="button" data-action="start-barcode-cam" data-meal="${meal}">📷 Abrir cámara para escanear</button>` : '<p class="small muted center">Tu navegador no soporta escaneo por cámara directo; escribe los dígitos del código debajo.</p>'}
       </div>
-      <div class="row">
-        <label class="field grow"><span>Carbs</span><input id="photo-food-c" type="number" min="0" placeholder="45"></label>
-        <label class="field grow"><span>Grasas</span><input id="photo-food-g" type="number" min="0" placeholder="15"></label>
+      <div class="row" style="gap:8px;margin-top:14px">
+        <input class="search-input" style="margin-bottom:0;flex:1" id="barcode-input" type="text" inputmode="numeric" placeholder="Código EAN / UPC (ej. 7501055300075)" aria-label="Código de barras">
+        <button class="btn btn-sm" type="button" data-action="lookup-barcode" data-meal="${meal}">Buscar</button>
       </div>
-      <button class="btn" type="button" data-action="save-photo-food" data-meal="${meal}">Guardar en ${esc(MEALS.find((m) => m.id === meal).label)}</button>`);
+      <div id="barcode-result" style="margin-top:14px"></div>`);
   }
 
-  function quantity(foodId, meal) {
+  function photoFood(meal) {
+    const mealLabel = (MEALS.find((m) => m.id === meal) || { label: 'Comida' }).label;
+    return shell('Crear alimento personalizado', 'La foto es opcional. Guarda tus recetas o comidas caseras para reutilizarlas.', `
+      <label class="photo-drop" for="food-photo-input">
+        <span id="food-photo-preview" class="photo-drop-inner">📷<small>Foto opcional (toca para elegir)</small></span>
+        <input id="food-photo-input" type="file" accept="image/*" hidden>
+      </label>
+      <label class="field"><span>Nombre del alimento</span><input id="photo-food-name" type="text" placeholder="Ej. Bowl de pollo y quinoa" maxlength="60"></label>
+      <label class="field"><span>Porción base (g)</span><input id="photo-food-grams" type="number" min="1" max="3000" value="200"></label>
+      <div class="row">
+        <label class="field grow"><span>Calorías (kcal)</span><input id="photo-food-kcal" type="number" min="0" max="5000" placeholder="380"></label>
+        <label class="field grow"><span>Proteínas (g)</span><input id="photo-food-p" type="number" min="0" step="0.1" placeholder="28"></label>
+      </div>
+      <div class="row">
+        <label class="field grow"><span>Carbs (g)</span><input id="photo-food-c" type="number" min="0" step="0.1" placeholder="42"></label>
+        <label class="field grow"><span>Grasas (g)</span><input id="photo-food-g" type="number" min="0" step="0.1" placeholder="10"></label>
+      </div>
+      <label class="field"><span>Fibra (g, opcional)</span><input id="photo-food-fiber" type="number" min="0" step="0.1" placeholder="5"></label>
+      <button class="btn" type="button" data-action="save-photo-food" data-meal="${meal}">Guardar en ${esc(mealLabel)}</button>`);
+  }
+
+  function quantity(foodId, meal, editIndex) {
     const food = Store.foodById(foodId);
     const units = window.APP_DATA.unitsFor(food);
-    return shell(food.name, `Agregar a ${MEALS.find((m) => m.id === meal).label}`, `
-      <label class="field"><span>Unidad</span><select id="qty-unit">${units.map((u) => `<option value="${esc(u.label)}" data-grams="${u.grams}">${esc(u.label)}</option>`).join('')}</select></label>
-      <label class="field"><span>Cantidad</span><input id="qty-input" type="number" min="1" max="3000" step="1" value="${units[0].grams === 1 ? food.qty : units[0].grams}"></label>
+    let defaultUnitIdx = 0;
+    let defaultCount = units[0].grams === 1 ? (food.qty || 100) : 1;
+
+    if (editIndex !== undefined && editIndex !== null) {
+      const entry = Store.getDay(Store.selectedDate || keyOf(new Date())).meals[meal]?.[editIndex];
+      if (entry) {
+        const idx = units.findIndex((u) => u.label === entry.unit);
+        if (idx >= 0) {
+          defaultUnitIdx = idx;
+          defaultCount = entry.count || Math.round((entry.grams / units[idx].grams) * 10) / 10;
+        } else {
+          const gIdx = units.findIndex((u) => u.grams === 1);
+          defaultUnitIdx = gIdx >= 0 ? gIdx : 0;
+          defaultCount = Math.round((entry.grams / units[defaultUnitIdx].grams) * 10) / 10;
+        }
+      }
+    }
+
+    const isEdit = editIndex !== undefined && editIndex !== null;
+    const mealLabel = (MEALS.find((m) => m.id === meal) || { label: 'Comida' }).label;
+    return shell(food.name, `${isEdit ? 'Editar cantidad en' : 'Agregar a'} ${mealLabel}`, `
+      ${qualityBadges(food) ? `<div style="margin-bottom:12px">${qualityBadges(food)}</div>` : ''}
+      <label class="field"><span>Unidad</span>
+        <select id="qty-unit">${units.map((u, idx) => `<option value="${esc(u.label)}" data-grams="${u.grams}" ${idx === defaultUnitIdx ? 'selected' : ''}>${esc(u.label)} (${u.grams} g)</option>`).join('')}</select>
+      </label>
+      <label class="field"><span>Cantidad (número de unidades o gramos)</span><input id="qty-input" type="number" min="0.1" max="3000" step="0.5" value="${defaultCount}"></label>
       <div class="qty-preview" id="qty-preview"></div>
-      <button class="btn" type="button" data-action="confirm-food" data-food="${food.id}" data-meal="${meal}">Agregar comida</button>`);
+      <button class="btn" type="button" data-action="confirm-food" data-food="${esc(food.id)}" data-meal="${meal}" ${isEdit ? `data-edit-index="${editIndex}"` : ''}>${isEdit ? 'Actualizar cantidad' : 'Agregar comida'}</button>`);
+  }
+
+  function installGuide(pwaInfo) {
+    const info = pwaInfo || {};
+    const canPrompt = !!info.hasPrompt;
+    return shell('Descargar NutriPlan en tu celular', 'Úsala como app nativa, a pantalla completa y sin depender de internet.', `
+      ${info.standalone ? '<div class="card center" style="margin-bottom:14px"><strong class="accent">✅ Ya estás usando la app instalada</strong></div>' : ''}
+      ${canPrompt ? '<button class="btn" type="button" data-action="trigger-native-install" style="margin-bottom:16px">📲 Instalar NutriPlan ahora</button>' : ''}
+      <div class="stack" style="gap:10px">
+        <div class="card">
+          <h3>📱 Android (Chrome / Edge / Samsung)</h3>
+          <p class="small muted" style="margin-top:6px">1. Toca el botón <strong>Instalar NutriPlan</strong> arriba o el menú <strong>⋮</strong> del navegador.<br>2. Elige <strong>Instalar aplicación</strong> o <strong>Agregar a pantalla de inicio</strong>.<br>3. Aparecerá el ícono de NutriPlan en tu teléfono y funcionará sin conexión.</p>
+        </div>
+        <div class="card">
+          <h3>🍎 iPhone / iPad (Safari)</h3>
+          <p class="small muted" style="margin-top:6px">1. Abre esta página en <strong>Safari</strong>.<br>2. Toca el botón <strong>Compartir</strong> (cuadro con flecha ↑) en la barra inferior.<br>3. Desliza y toca <strong>Agregar a pantalla de inicio</strong> → <strong>Agregar</strong>.</p>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="copy-app-url">🔗 Copiar enlace de la app</button>
+      </div>`);
+  }
+
+  function stepsModal(selectedKey) {
+    const day = Store.getDay(selectedKey);
+    const goal = Store.state.profile.stepsGoal || 8000;
+    return shell('Pasos diarios (NEAT)', 'Caminar es una de las formas más sanas y sostenibles de quemar energía sin fatiga.', `
+      <label class="field"><span>Pasos de hoy</span><input id="steps-input" type="number" min="0" max="100000" step="100" value="${day.steps}"></label>
+      <label class="field"><span>Meta diaria de pasos</span><input id="steps-goal-input" type="number" min="2000" max="30000" step="500" value="${goal}"></label>
+      <button class="btn" type="button" data-action="save-steps">Guardar pasos</button>`);
+  }
+
+  function cardioModal() {
+    const opts = CARDIO_ACTIVITIES.map((a) => `<option value="${a.id}">${a.emoji} ${esc(a.name)} (~${a.met} MET)</option>`).join('');
+    return shell('Registrar cardio o actividad', 'Calculamos las calorías estimadas según tu peso real y la intensidad.', `
+      <label class="field"><span>Actividad</span><select id="cardio-act">${opts}</select></label>
+      <label class="field"><span>Duración (minutos)</span><input id="cardio-min" type="number" min="5" max="300" value="30"></label>
+      <label class="field"><span>Nota o nombre personalizado (opcional)</span><input id="cardio-note" type="text" placeholder="Ej. Caminata por el parque" maxlength="40"></label>
+      <button class="btn" type="button" data-action="save-cardio">Guardar sesión</button>`);
+  }
+
+  function exercisePickerModal() {
+    const rows = EXERCISES.map((ex) => `
+      <button class="food-row" type="button" data-action="pick-exercise" data-id="${esc(ex.id)}">
+        <span class="food-emoji" aria-hidden="true">🏋️</span>
+        <span class="food-info"><strong>${esc(ex.name)}</strong><small>${esc(ex.muscle)} · ${esc(ex.equipment)}</small></span>
+      </button>`).join('');
+    return shell('Agregar ejercicio', 'Elige del catálogo local o busca más ejercicios online en wger.', `
+      <div class="row" style="gap:8px;margin-bottom:12px">
+        <input class="search-input" style="margin-bottom:0;flex:1" id="ex-search" type="search" placeholder="Buscar ejercicio o músculo…" aria-label="Buscar ejercicio">
+        <button class="btn btn-sm" type="button" data-action="search-wger">🌐 wger</button>
+      </div>
+      <div id="wger-results"></div>
+      <div class="food-list" id="ex-list">${rows}</div>`);
+  }
+
+  function newRoutineModal() {
+    const checks = EXERCISES.map((ex) => `
+      <label class="routine-pick-row">
+        <input type="checkbox" value="${esc(ex.id)}" class="rt-ex-check">
+        <span class="grow"><strong>${esc(ex.name)}</strong> <small class="muted">(${esc(ex.muscle)})</small></span>
+      </label>`).join('');
+    return shell('Crear rutina personalizada', 'Selecciona los ejercicios que quieres incluir en tu plantilla.', `
+      <label class="field"><span>Nombre de la rutina</span><input id="rt-name" type="text" placeholder="Ej. Full Body Express" maxlength="40"></label>
+      <div class="food-list" style="max-height:38dvh">${checks}</div>
+      <button class="btn" style="margin-top:14px" type="button" data-action="save-routine">Guardar rutina</button>`);
+  }
+
+  function workoutDetailModal(workoutId) {
+    const w = (Store.state.workouts || []).find((x) => x.id === workoutId);
+    if (!w) return shell('Entreno', 'No encontrado', '');
+    const exs = (w.exercises || []).map((ex) => `
+      <div class="card" style="padding:14px">
+        <strong>${esc(ex.name)}</strong>
+        <div class="small muted" style="margin-top:6px">${ex.sets.map((s, i) => `S${i + 1}: ${s.weight}kg × ${s.reps}`).join(' · ')}</div>
+      </div>`).join('');
+    return shell(w.name, `${w.date} · ${w.durationMin} min · ${fmt(w.kcal)} kcal${w.volumeKg ? ` · ${fmt(w.volumeKg)} kg volumen` : ''}`, `
+      <div class="stack" style="gap:8px">${exs || '<p class="small muted">Sesión cardiovascular registrada.</p>'}</div>`);
   }
 
   function weight() {
     const proj = Store.projection();
-    return shell('Actualizar progreso', 'Registra tu peso de hoy para recalcular la fecha de tu objetivo.', `
+    return shell('Actualizar progreso', 'Registra tu peso de hoy para recalcular tu tendencia real y la fecha estimada.', `
       <label class="field"><span>Peso actual (kg)</span><input id="weight-input" type="number" min="20" max="400" step="0.1" value="${proj.current}"></label>
       <label class="field"><span>Peso objetivo (kg)</span><input id="target-input" type="number" min="20" max="400" step="0.1" value="${Store.state.profile.targetWeight}"></label>
       <button class="btn" type="button" data-action="save-weight">Guardar progreso</button>`);
@@ -465,29 +993,30 @@
 
   function targets() {
     const t = Store.state.profile.targets;
-    return shell('Objetivos diarios', 'Ajusta tus metas de calorías y macronutrientes.', `
-      <label class="field"><span>Calorías (kcal)</span><input id="target-kcal" type="number" min="500" max="10000" value="${t.kcal}"></label>
+    return shell('Objetivos diarios', 'Ajusta tus metas de calorías, macros y fibra.', `
+      <label class="field"><span>Calorías (kcal)</span><input id="target-kcal" type="number" min="1000" max="8000" value="${t.kcal}"></label>
       <div class="row">
         <label class="field grow"><span>Proteínas (g)</span><input id="target-p" type="number" min="0" value="${t.p}"></label>
         <label class="field grow"><span>Carbs (g)</span><input id="target-c" type="number" min="0" value="${t.c}"></label>
         <label class="field grow"><span>Grasas (g)</span><input id="target-g" type="number" min="0" value="${t.g}"></label>
       </div>
+      <label class="field"><span>Fibra diaria (g)</span><input id="target-fiber" type="number" min="10" max="80" value="${t.fiber || 25}"></label>
       <button class="btn" type="button" data-action="save-targets">Guardar objetivos</button>`);
   }
 
   function photo() {
-    const photos = Store.state.photos.map((p) => `<div style="position:relative"><img src="${esc(p.src)}" alt="Foto de progreso" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px">
+    const photos = Store.state.photos.map((p) => `<div style="position:relative"><img src="${esc(Store.resolveMedia(p.src))}" alt="Foto de progreso" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px">
       <button class="btn-icon btn-close" type="button" data-action="remove-photo" data-id="${p.id}" aria-label="Eliminar foto">×</button></div>`).join('');
-    return shell('Fotos de progreso', 'Guarda una foto cada semana para ver tu evolución.', `
+    return shell('Fotos de progreso', 'Guarda una foto cada 2 semanas para ver cambios reales más allá de la báscula.', `
       <label class="btn btn-ghost" style="margin-bottom:16px">📷 Tomar o elegir foto<input id="photo-input" type="file" accept="image/*" hidden></label>
       <div class="photo-grid">${photos}</div>`);
   }
 
   function metric() {
-    return shell('Agregar métrica', 'Por ejemplo: cintura, pecho o porcentaje de grasa.', `
+    return shell('Agregar métrica corporal', 'Por ejemplo: cintura, cadera, brazo o porcentaje de grasa.', `
       <label class="field"><span>Nombre</span><input id="metric-name" type="text" placeholder="Cintura" maxlength="30"></label>
       <div class="row">
-        <label class="field grow"><span>Valor</span><input id="metric-value" type="text" placeholder="78" maxlength="12"></label>
+        <label class="field grow"><span>Valor</span><input id="metric-value" type="text" placeholder="82" maxlength="12"></label>
         <label class="field grow"><span>Unidad</span><input id="metric-unit" type="text" placeholder="cm" maxlength="8"></label>
       </div>
       <button class="btn" type="button" data-action="save-metric">Guardar métrica</button>`);
@@ -500,57 +1029,104 @@
   }
 
   function newPost() {
-    return shell('Nueva publicación', 'Comparte un avance con la comunidad.', `
-      <label class="field"><span>¿Qué quieres compartir?</span><textarea id="post-text" rows="4" placeholder="Hoy completé mis macros…" style="width:100%;padding:12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);outline:none" maxlength="500"></textarea></label>
+    return shell('Nueva publicación', 'Comparte un avance saludable con la comunidad.', `
+      <label class="field"><span>¿Qué quieres compartir?</span><textarea id="post-text" rows="4" placeholder="Hoy completé mis macros y 8.000 pasos…" style="width:100%;padding:12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);outline:none" maxlength="500"></textarea></label>
       <label class="btn btn-ghost" style="margin-bottom:14px">📷 Adjuntar foto<input id="post-photo-input" type="file" accept="image/*" hidden></label>
       <div id="post-photo-preview"></div>
       <button class="btn" type="button" data-action="save-post">Publicar</button>`);
   }
 
   function scoreDetail() {
+    const todayB = Store.scoreBreakdown(keyOf(new Date()));
     const rows = Store.weekDays().map((d) => {
       const score = Store.scoreFor(d.key);
       const kcal = Store.totalsFor(d.key).kcal;
       return `<div class="mini-row" style="font-size:13px;padding:8px 0;border-bottom:1px solid var(--border)"><span>${d.label} · ${d.num}</span><strong>${kcal ? `${fmt(kcal)} kcal · ${score}/100` : 'Sin registrar'}</strong></div>`;
     }).join('');
-    return shell('Score Nutricional', 'Mide qué tan cerca estuviste de tus objetivos cada día.', rows);
+    const breakdown = todayB ? `<div class="card" style="margin-bottom:14px">
+      <div class="tiny accent bold">DESGLOSE DE HOY (${todayB.score}/100)</div>
+      <div class="mini-list" style="margin-top:8px">
+        <div class="mini-row"><span>Alineación calórica</span><strong>${todayB.kcalPts}/35</strong></div>
+        <div class="mini-row"><span>Proteínas</span><strong>${todayB.proteinPts}/30</strong></div>
+        <div class="mini-row"><span>Fibra y frutas/verduras</span><strong>${todayB.qualityPts}/20</strong></div>
+        <div class="mini-row"><span>Agua y movimiento</span><strong>${todayB.habitPts}/15</strong></div>
+        ${todayB.ultraPenalty ? `<div class="mini-row"><span>Ultraprocesados (${todayB.ultraPct}%)</span><strong>-${todayB.ultraPenalty}</strong></div>` : ''}
+      </div>
+    </div>` : '';
+    return shell('Score Nutricional Saludable', 'Mide equilibrio energético, proteínas, fibra, alimentos naturales y hábitos.', breakdown + rows);
   }
 
-  function onboarding() {
+  function onboarding(isReconfig) {
+    const p = Store.state.profile || {};
     return `<div class="overlay">
-      <div class="sheet" role="dialog" aria-modal="true" aria-label="Bienvenido a NutriPlan" data-sheet>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Configura tu plan NutriPlan" data-sheet>
         <div class="sheet-grab"></div>
-        <h2>Tu plan empieza aquí</h2>
-        <p class="subtitle">Configura tu perfil para calcular tus metas, o explora primero con datos de ejemplo.</p>
+        ${isReconfig ? '<button class="btn-icon btn-close" type="button" data-action="close-modal" aria-label="Cerrar">×</button>' : ''}
+        <h2>${isReconfig ? 'Recalcular tu plan' : 'Tu plan saludable empieza aquí'}</h2>
+        <p class="subtitle">${isReconfig ? 'Actualiza tus datos para recalcular tus metas calóricas y macros.' : 'Calculamos tus metas reales con base científica (Mifflin-St Jeor) y hábitos saludables.'}</p>
         <div class="row">
-          <label class="field grow"><span>Nombre</span><input id="on-name" type="text" placeholder="Tu nombre" maxlength="20"></label>
-          <label class="field grow"><span>Sexo</span><select id="on-sex"><option value="masculino">Masculino</option><option value="femenino">Femenino</option></select></label>
+          <label class="field grow"><span>Nombre</span><input id="on-name" type="text" placeholder="Tu nombre" value="${isReconfig ? esc(p.name) : ''}" maxlength="20"></label>
+          <label class="field grow"><span>Sexo</span><select id="on-sex"><option value="masculino" ${p.sex === 'masculino' ? 'selected' : ''}>Masculino</option><option value="femenino" ${p.sex === 'femenino' ? 'selected' : ''}>Femenino</option></select></label>
         </div>
         <div class="row">
-          <label class="field grow"><span>Peso (kg)</span><input id="on-weight" type="number" min="30" max="300" step="0.1" value="70"></label>
-          <label class="field grow"><span>Altura (cm)</span><input id="on-height" type="number" min="120" max="230" value="170"></label>
-          <label class="field grow"><span>Edad</span><input id="on-age" type="number" min="14" max="100" value="30"></label>
+          <label class="field grow"><span>Peso actual (kg)</span><input id="on-weight" type="number" min="30" max="300" step="0.1" value="${isReconfig ? Store.projection().current : 72}"></label>
+          <label class="field grow"><span>Peso objetivo (kg)</span><input id="on-target-weight" type="number" min="30" max="300" step="0.1" value="${isReconfig ? p.targetWeight : 68}"></label>
+        </div>
+        <div class="row">
+          <label class="field grow"><span>Altura (cm)</span><input id="on-height" type="number" min="120" max="230" value="${p.height || 170}"></label>
+          <label class="field grow"><span>Edad</span><input id="on-age" type="number" min="14" max="100" value="${p.age || 30}"></label>
         </div>
         <label class="field"><span>¿Qué quieres lograr?</span>
-          <select id="on-goal"><option value="ganancia">Ganar músculo</option><option value="mantenimiento">Mantener mi peso</option><option value="perdida">Perder grasa</option></select>
-        </label>
-        <label class="field"><span>Actividad física</span>
-          <select id="on-activity">
-            <option value="1.2">Poca (sedentario)</option>
-            <option value="1.375" selected>Ligera (1-3 días/semana)</option>
-            <option value="1.55">Moderada (3-5 días)</option>
-            <option value="1.725">Alta (6-7 días)</option>
+          <select id="on-goal">
+            <option value="perdida" ${p.goalType === 'perdida' ? 'selected' : ''}>🔥 Perder grasa de forma saludable</option>
+            <option value="recomposicion" ${p.goalType === 'recomposicion' ? 'selected' : ''}>⚡ Recomposición (bajar grasa + tonificar)</option>
+            <option value="ganancia" ${p.goalType === 'ganancia' ? 'selected' : ''}>💪 Ganar masa muscular</option>
+            <option value="mantenimiento" ${p.goalType === 'mantenimiento' ? 'selected' : ''}>⚖️ Mantener peso y mejorar estado físico</option>
           </select>
         </label>
-        <button class="btn" type="button" data-action="onboard-real">Calcular mi plan y empezar</button>
-        <button class="btn btn-ghost" type="button" data-action="onboard-demo" style="margin-top:10px">Explorar con datos de ejemplo</button>
+        <div class="row">
+          <label class="field grow"><span>Ritmo semanal</span>
+            <select id="on-rate">
+              <option value="0.25">Suave (0.25 kg/sem)</option>
+              <option value="0.5" selected>Saludable (0.5 kg/sem)</option>
+              <option value="0.75">Intenso (0.75 kg/sem)</option>
+            </select>
+          </label>
+          <label class="field grow"><span>Meta de pasos/día</span>
+            <select id="on-steps">
+              <option value="6000">6,000 pasos</option>
+              <option value="8000" selected>8,000 pasos</option>
+              <option value="10000">10,000 pasos</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label class="field grow"><span>Actividad semanal</span>
+            <select id="on-activity">
+              <option value="1.2">Sedentario</option>
+              <option value="1.375" selected>Ligera (1–3 días/sem)</option>
+              <option value="1.55">Moderada (3–5 días)</option>
+              <option value="1.725">Alta (6–7 días)</option>
+            </select>
+          </label>
+          <label class="field grow"><span>Días de fuerza</span>
+            <select id="on-train-days">
+              <option value="2">2 días/sem</option>
+              <option value="3" selected>3 días/sem</option>
+              <option value="4">4 días/sem</option>
+              <option value="5">5 días/sem</option>
+            </select>
+          </label>
+        </div>
+        <button class="btn" type="button" data-action="${isReconfig ? 'save-recalc' : 'onboard-real'}">${isReconfig ? 'Recalcular metas' : 'Calcular mi plan y empezar'}</button>
+        ${isReconfig ? '' : '<button class="btn btn-ghost" type="button" data-action="onboard-demo" style="margin-top:10px">Explorar con datos de ejemplo</button>'}
       </div>
     </div>`;
   }
 
   function sync() {
     const code = Store.state.syncCode;
-    return shell('Sincronizar dispositivos', 'Un código privado guarda tu información en la nube para abrirla en otro dispositivo.', `
+    return shell('Sincronizar dispositivos', 'Un código privado guarda tu información en la nube para abrirla en otro dispositivo (requiere backend propio).', `
       ${code ? `<div class="card center" style="margin-bottom:16px"><div class="tiny muted">TU CÓDIGO</div><div id="sync-code" style="font-size:28px;font-weight:700;letter-spacing:.12em;color:var(--accent);margin-top:6px">${esc(code)}</div>
         <button class="btn btn-ghost btn-sm" type="button" data-action="copy-code" style="margin-top:10px">Copiar código</button></div>` : '<button class="btn" type="button" data-action="create-code" style="margin-bottom:16px">Crear código de sincronización</button>'}
       <label class="field"><span>Tengo un código</span><input id="sync-code-input" type="text" placeholder="ABC12345" maxlength="32" autocomplete="off"></label>
@@ -558,12 +1134,12 @@
   }
 
   const STORIES = [
-    { avatar: '🧑🏽‍🦱', text: 'Hoy elegí el pan integral con palta que me recomendó el coach. ¡Riquísimo y me mantuvo lleno toda la mañana!' },
-    { avatar: '🧔🏽', text: 'Semana 6 del plan. La báscula dice 59.6 kg y ya casi llego a mi objetivo. Constancia.' },
-    { avatar: '👩🏻‍🦰', text: 'Mi cena de hoy: salmón con ensalada. 20 minutos y queda increíble 🐟' },
-    { avatar: '👨🏽‍🦱', text: 'Aprendí a registrar las comidas aunque no sean exactas. Una estimación sirve para avanzar.' },
-    { avatar: '👩🏽‍🦱', text: 'Más agua, más energía. Hoy ya voy por 6 vasos 💧' },
-    { avatar: '🧑🏼', text: 'Primera vez que completo mis macros. Pequeñas victorias cada día.' }
+    { avatar: '🧑🏽‍🦱', text: 'Hoy elegí tostada integral con palta y 2 huevos. Riquísimo y me mantuvo lleno toda la mañana.' },
+    { avatar: '🧔🏽', text: 'Semana 6 del plan. La tendencia semanal bajó 2,4 kg sin dejar de disfrutar mis comidas.' },
+    { avatar: '👩🏻‍🦰', text: 'Mi cena favorita: salmón con ensalada grande. 20 minutos y duermo súper ligero 🐟' },
+    { avatar: '👨🏽‍🦱', text: 'Subí de 30 kg a 42 kg en press siguiendo la sobrecarga progresiva en Entreno.' },
+    { avatar: '👩🏽‍🦱', text: 'Sumar 8.000 pasos diarios hizo más diferencia que quitarme alimentos 💧' },
+    { avatar: '🧑🏼', text: 'Completé mis 28g de fibra y 5 porciones de fruta y verdura hoy.' }
   ];
 
   function story(index) {
@@ -580,32 +1156,49 @@
       <span class="food-emoji" aria-hidden="true">${post.avatar}</span>
       <span class="food-info"><strong>${esc(post.user)}</strong><small>${esc(post.text.slice(0, 90))}…</small></span>
     </button>`).join('');
-    return shell('Buscar en Social', 'Encuentra publicaciones por persona o palabra.', `
+    return shell('Buscar en Comunidad', 'Encuentra publicaciones por persona o palabra.', `
       <input class="search-input" id="social-search" type="search" placeholder="Buscar publicación…" aria-label="Buscar publicación">
       <div id="post-results">${rows}</div>`);
   }
 
-  function settings() {
+  function settings(pwaInfo) {
     const s = Store.state;
-    return shell('Ajustes', 'Tus datos se guardan solo en este dispositivo.', `
+    const info = pwaInfo || {};
+    return shell('Ajustes', 'Tus datos se guardan localmente en este dispositivo y funcionan sin internet.', `
+      <div class="card" style="margin-bottom:16px">
+        <div class="row-between">
+          <div>
+            <div class="tiny accent bold">APP EN TU CELULAR</div>
+            <strong style="font-size:14px">${info.standalone ? '✅ Instalada como aplicación' : '📲 Disponible para instalar'}</strong>
+            <div class="tiny muted">${info.swReady ? '⚡ Offline activo (Service Worker)' : 'Modo estándar'}</div>
+          </div>
+          <button class="btn btn-sm" type="button" data-action="open-install">${info.standalone ? 'Info' : 'Instalar'}</button>
+        </div>
+      </div>
       <label class="field"><span>Nombre</span><input id="profile-name" type="text" value="${esc(s.profile.name)}" maxlength="20"></label>
       <label class="field"><span>Objetivo</span><input id="profile-goal" type="text" value="${esc(s.profile.goal)}" maxlength="40"></label>
       <label class="field"><span>Recordatorio diario (hora)</span><input id="reminder-time" type="time" value="${esc(s.profile.reminderTime || '09:00')}"></label>
       <button class="btn btn-ghost" type="button" data-action="toggle-reminder" style="margin-bottom:10px">${s.profile.reminders ? '🔔 Recordatorio activo · toca para desactivar' : '🔕 Activar recordatorio de registro'}</button>
       <button class="btn" type="button" data-action="save-profile">Guardar cambios</button>
+      <button class="btn btn-ghost" type="button" data-action="recalc-profile" style="margin-top:10px">🎯 Recalcular calorías y meta desde perfil</button>
       <button class="btn btn-ghost" type="button" data-action="clear-chat" style="margin-top:10px">Borrar conversación del Coach</button>
       <button class="btn btn-ghost" type="button" data-action="sync" style="margin-top:10px">☁️ Sincronizar dispositivos</button>
-      <button class="btn btn-ghost" type="button" data-action="export-data" style="margin-top:10px">⬇️ Exportar mis datos</button>
+      <button class="btn btn-ghost" type="button" data-action="export-data" style="margin-top:10px">⬇️ Exportar mis datos (JSON)</button>
       <button class="btn btn-ghost" type="button" data-action="import-data" style="margin-top:10px">⬆️ Importar datos</button>
       <input id="import-input" type="file" accept="application/json,.json" hidden>
       <button class="btn btn-ghost" type="button" data-action="reset" style="margin-top:10px;color:#ff8a8a">Restablecer todos los datos</button>`);
   }
 
   function statsDetail() {
-    const s = Store.state;
-    const rows = s.weights.map((w) => `<div class="mini-row" style="font-size:13px;padding:8px 0;border-bottom:1px solid var(--border)"><span>${esc(w.date)}</span><strong>${w.kg} kg</strong></div>`).join('');
-    return shell('Estadísticas', 'Historial de peso registrado.', rows || '<p class="muted">Todavía no hay registros.</p>');
+    const ema = Store.emaWeights();
+    const rows = ema.slice().reverse().map((w) => `<div class="mini-row" style="font-size:13px;padding:8px 0;border-bottom:1px solid var(--border)"><span>${esc(w.date)}</span><strong>${w.kg} kg <small class="muted">(tend. ${w.trend} kg)</small></strong></div>`).join('');
+    return shell('Historial de peso', 'Peso diario registrado junto con la tendencia suavizada.', rows || '<p class="muted">Todavía no hay registros.</p>');
   }
 
-  global.UI = { render, onboarding, sync, addFood, photoFood, quantity, weight, targets, photo, metric, comment, newPost, scoreDetail, settings, statsDetail, story, socialSearch, macroBar, esc, fmt };
+  global.UI = {
+    render, onboarding, installGuide, sync, addFood, foodRow, barcodeScanner, photoFood, quantity,
+    stepsModal, cardioModal, exercisePickerModal, newRoutineModal, workoutDetailModal,
+    weight, targets, photo, metric, comment, newPost, scoreDetail, settings, statsDetail,
+    story, socialSearch, macroBar, esc, fmt
+  };
 })(window);

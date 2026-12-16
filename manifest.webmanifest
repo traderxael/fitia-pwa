@@ -1,17 +1,29 @@
 {
-  "name": "NutriPlan — Tu plan de nutrición",
+  "id": "./",
+  "name": "NutriPlan — Nutrición, Entreno y Salud",
   "short_name": "NutriPlan",
-  "description": "Registra tus comidas, controla tus macros y sigue tu progreso corporal.",
+  "description": "Registra tus comidas y escanea códigos de barras, sigue entrenamientos con sobrecarga progresiva, controla tu peso real y mejora tu estado físico.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
   "background_color": "#000000",
   "theme_color": "#000000",
   "lang": "es",
+  "categories": ["health", "fitness", "food", "lifestyle"],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Registrar comida", "short_name": "Plan", "url": "./index.html#plan", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Entrenar hoy", "short_name": "Entreno", "url": "./index.html#entreno", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Ver progreso", "short_name": "Progreso", "url": "./index.html#progreso", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "screenshots": [
+    { "src": "screenshots/plan.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Plan diario: calorías, macros, fibra, frutas/verduras, agua y pasos" },
+    { "src": "screenshots/progreso.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Progreso: racha, peso, tendencia real, score nutricional y objetivo" }
   ]
 }

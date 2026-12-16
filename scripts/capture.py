@@ -1,4 +1,4 @@
-"""Capturas reales de las cuatro pantallas + comprobación básica de interacciones."""
+"""Capturas reales de las pantallas + comprobación E2E de las interacciones clave."""
 import os
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -33,40 +33,61 @@ with sync_playwright() as p:
     HIDE_TOASTS = ".toast { display: none !important; }"
     page.add_style_tag(content=HIDE_TOASTS)
 
-    for tab in ["plan", "social", "progreso", "coach"]:
+    # Capturas de las 5 pantallas principales
+    for tab in ["plan", "entreno", "progreso", "guia", "coach"]:
         page.locator(f'[data-tab="{tab}"]').click()
-        page.wait_for_timeout(600)
+        page.wait_for_timeout(700)
         shot(page, tab)
 
-    # Comprobación: publicación propia
-    page.locator('[data-tab="social"]').click()
+    # Comprobación: crear rutina y entreno con sobrecarga progresiva
+    page.locator('[data-tab="entreno"]').click()
+    assert page.locator(".routine-card").count() >= 5, "No se listan las rutinas guiadas"
+    page.locator('[data-action="start-workout"][data-routine="rt-casa-fullbody"]').click()
+    assert page.locator(".ex-card").count() >= 5, "La rutina no cargó sus ejercicios"
+    page.locator('[data-action="toggle-set"]').first.click()
+    assert page.locator(".set-row.done").count() == 1, "No se pudo completar una serie"
+    page.locator('[data-action="rest-start"][data-sec="90"]').first.click()
+    assert "90" in page.locator("#rest-countdown").inner_text() or "01:30" in page.locator("#rest-countdown").inner_text(), "El temporizador no arrancó"
+    page.locator('[data-action="finish-workout"]').click()
+    page.wait_for_timeout(400)
+    assert page.get_by_text("Entreno guardado").count() >= 1, "El entreno no se guardó"
+
+    # Comprobación: cardio con METs y pasos NEAT
+    page.locator('[data-action="cardio-modal"]').click()
+    page.locator("#cardio-min").fill("30")
+    page.locator('[data-action="save-cardio"]').click()
+    page.wait_for_timeout(300)
+    page.locator('[data-action="add-steps"][data-steps="1000"]').first.click()
+    page.wait_for_timeout(300)
+
+    # Comprobación: publicar en Comunidad (dentro de Guía)
+    page.locator('[data-tab="guia"]').click()
+    page.locator('[data-action="guia-sub"][data-sub="comunidad"]').click()
     page.locator('[data-action="new-post"]').click()
     page.locator("#post-text").fill("Mi primer avance en NutriPlan")
     page.locator('[data-action="save-post"]').click()
     assert page.get_by_text("Mi primer avance en NutriPlan").first.is_visible(), "No se publicó el mensaje"
 
-    # Comprobación: racha semanal
+    # Comprobación: racha semanal e imagen de progreso descargable
     page.locator('[data-tab="progreso"]').click()
-    assert page.locator('.streak-card').count() == 1, "No aparece la tarjeta de racha"
+    assert page.locator(".streak-card").count() == 1, "No aparece la tarjeta de racha"
+    page.locator('[data-action="weight"]').click()
+    page.locator("#weight-input").fill("76.4")
+    page.locator('[data-action="save-weight"]').click()
+    page.wait_for_timeout(300)
     with page.expect_download() as progress_download:
         page.locator('[data-action="share-progress"]').first.click()
     assert progress_download.value.suggested_filename == "nutriplan-progreso.png", "No se generó la imagen de progreso"
 
-    # Vista completa de la pantalla Plan (sin la barra fija para que no tape el contenido)
+    # Comprobación: sumar un alimento a Cena con unidades reales
     page.locator('[data-tab="plan"]').click()
-    page.add_style_tag(content=".tabbar { display: none !important; }")
-    page.wait_for_timeout(200)
-    page.screenshot(path=str(OUT / "plan-completo.png"), full_page=True)
-    page.reload(wait_until="networkidle")
-    page.add_style_tag(content=HIDE_TOASTS)
-
-    # Comprobación: sumar un alimento a Cena
     page.locator('.add-row[data-meal="cena"]').click()
     page.locator('[data-action="toggle-fav"][data-food="salmon"]').first.click()
     sections = page.locator(".food-section-label").all_inner_texts()
     assert any("Favoritos" in s for s in sections), f"No aparece la sección de favoritos: {sections}"
     page.locator('[data-action="pick-food"][data-food="salmon"]').first.click()
-    assert page.locator('#qty-unit option').count() >= 2, "No hay unidades disponibles"
+    assert page.locator("#qty-unit option").count() >= 2, "No hay unidades disponibles"
+    page.locator("#qty-unit").select_option(label="gramos")
     page.locator("#qty-input").fill("150")
     preview = page.locator("#qty-preview").inner_text()
     assert "312" in preview, f"Vista previa incorrecta: {preview}"
@@ -88,7 +109,7 @@ with sync_playwright() as p:
     page.locator('[data-action="save-photo-food"]').click()
     assert page.get_by_text("Mi comida con foto").first.is_visible(), "La comida con foto no aparece en Cena"
 
-    # Comprobación: el coach responde
+    # Comprobación: el coach responde y sugiere
     page.locator('[data-tab="coach"]').click()
     page.locator('[data-prompt="ideas para cena"]').click()
     page.wait_for_timeout(900)
@@ -98,7 +119,7 @@ with sync_playwright() as p:
     shot(page, "coach-sugerencia")
     suggestion.last.click()
     page.locator('[data-tab="plan"]').click()
-    assert page.get_by_text("Ensalada grande").first.is_visible(), "La sugerencia del coach no se agregó al plan"
+    assert page.get_by_text("Ensalada mixta").first.is_visible(), "La sugerencia del coach no se agregó al plan"
 
     # Comprobación: reemplazar y deshacer desde el Coach
     page.locator('[data-tab="coach"]').click()
@@ -114,6 +135,18 @@ with sync_playwright() as p:
     page.locator('[data-action="water"]').click()
     water_after = page.locator(".metric-chip span").inner_text()
     assert int(water_after) == int(water_before) + 1, "El contador de agua no aumentó"
+    page.locator('[data-action="select-day"]').first.click()
+    page.wait_for_timeout(300)
+    assert page.locator(".day.selected").count() == 1, "El cambio de día no funcionó"
+
+    # Comprobación: guía con hábitos y plantillas saludables
+    page.locator('[data-tab="guia"]').click()
+    assert page.locator(".step-card").count() == 6, "La hoja de ruta no muestra 6 pasos"
+    page.locator('[data-action="guia-sub"][data-sub="consejos"]').click()
+    page.locator('[data-action="apply-template"]').first.click()
+    page.wait_for_timeout(300)
+    page.locator('[data-tab="plan"]').click()
+    assert page.locator(".meal-badge, .food-item").count() >= 1, "La plantilla no se aplicó al plan"
 
     # Comprobación: sincronización con el backend
     page.locator('[data-action="settings"]').click()
@@ -136,10 +169,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     assert page.locator(".overlay").count() == 0, "La importación no cerró el diálogo"
 
+    # Vista completa de la pantalla Plan (sin la barra fija para que no tape el contenido)
+    page.locator('[data-tab="plan"]').click()
+    page.add_style_tag(content=".tabbar { display: none !important; }")
+    page.wait_for_timeout(200)
+    page.screenshot(path=str(OUT / "plan-completo.png"), full_page=True)
+
     browser.close()
 
-# Montaje de las cuatro pantallas en una sola imagen
-names = ["plan", "social", "progreso", "coach"]
+# Montaje de las pantallas principales en una sola imagen
+names = ["plan", "entreno", "progreso", "guia"]
 imgs = [Image.open(OUT / f"{n}.png").convert("RGB") for n in names]
 w, h = imgs[0].size
 canvas = Image.new("RGB", (w * len(imgs), h + 44), (12, 12, 12))

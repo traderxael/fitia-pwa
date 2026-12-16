@@ -1,27 +1,55 @@
-/* Arranque, navegación y eventos. */
+/* Arranque, navegación, cámara/código de barras, PWA install y eventos. */
 (function () {
   'use strict';
 
-  const { FOODS, SOCIAL_POSTS, keyOf } = window.APP_DATA;
+  const { FOODS, keyOf, addDays } = window.APP_DATA;
+  const { HEALTHY_MEAL_TEMPLATES, searchOpenFoodFacts, lookupBarcode } = window.APP_FOODS || {};
+  const { EXERCISES, searchWger } = window.APP_EXERCISES || { EXERCISES: [] };
   const Store = window.Store;
   const UI = window.UI;
 
   const view = document.getElementById('view');
   const modalRoot = document.getElementById('modal-root');
   const toastEl = document.getElementById('toast');
-  const TABS = ['plan', 'social', 'progreso', 'coach'];
+  const TABS = ['plan', 'entreno', 'progreso', 'guia', 'coach'];
 
-  let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'plan';
+  let initialHash = location.hash.slice(1);
+  let tab = TABS.includes(initialHash) ? initialHash : (initialHash === 'social' ? 'guia' : 'plan');
+  let guiaSubtab = initialHash === 'social' ? 'comunidad' : 'ruta';
   let selectedDate = keyOf(new Date());
+  let weekAnchor = new Date();
   let toastTimer;
   let pendingFoodPhoto = null;
   let pendingPostPhoto = null;
   let reminderTimer;
   let lastTab = null;
   let aiMode = 'local';
+  let deferredPrompt = null;
+  let swReady = false;
+  let scannerStream = null;
+  let scannerTimer = null;
+  let restBeeped = false;
+  const onlineFoodsMap = {};
+  const onlineExercisesMap = {};
+
+  Store.selectedDate = selectedDate;
+
+  function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
+  function pwaInfo() {
+    return { standalone: isStandalone(), hasPrompt: !!deferredPrompt, swReady };
+  }
 
   function render() {
-    view.innerHTML = UI.render(tab, selectedDate, aiMode);
+    Store.selectedDate = selectedDate;
+    view.innerHTML = UI.render(tab, selectedDate, {
+      aiMode,
+      guiaSubtab,
+      weekAnchor,
+      standalone: isStandalone()
+    });
     document.querySelectorAll('.tab').forEach((btn) => {
       const active = btn.dataset.tab === tab;
       btn.classList.toggle('active', active);
@@ -45,16 +73,29 @@
     toastEl.textContent = message;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+  }
+
+  function stopScanner() {
+    if (scannerTimer) {
+      clearInterval(scannerTimer);
+      scannerTimer = null;
+    }
+    if (scannerStream) {
+      scannerStream.getTracks().forEach((t) => t.stop());
+      scannerStream = null;
+    }
   }
 
   function openModal(html) {
+    stopScanner();
     modalRoot.innerHTML = html;
     const focusable = modalRoot.querySelector('input:not([type="hidden"]), textarea, button.btn');
     if (focusable) focusable.focus();
   }
 
   function closeModal() {
+    stopScanner();
     modalRoot.innerHTML = '';
     render();
   }
@@ -64,10 +105,61 @@
     return el ? el.value.trim() : '';
   }
 
+  function playRestBeep() {
+    try {
+      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } catch (e) {}
+  }
+
+  setInterval(() => {
+    const aw = Store.state.activeWorkout;
+    if (!aw || tab !== 'entreno' || modalRoot.innerHTML) return;
+    const elapsedEl = document.getElementById('workout-elapsed');
+    if (elapsedEl) {
+      elapsedEl.textContent = `${Math.max(0, Math.floor((Date.now() - aw.startedAt) / 60000))} min`;
+    }
+    const cdEl = document.getElementById('rest-countdown');
+    const barEl = document.getElementById('rest-timer-bar');
+    if (cdEl && aw.restEndsAt) {
+      const left = Math.ceil((aw.restEndsAt - Date.now()) / 1000);
+      if (left > 0) {
+        restBeeped = false;
+        const mm = String(Math.floor(left / 60)).padStart(2, '0');
+        const ss = String(left % 60).padStart(2, '0');
+        cdEl.textContent = `⏱️ ${mm}:${ss}`;
+        if (barEl) barEl.classList.add('active');
+      } else {
+        if (!restBeeped) {
+          restBeeped = true;
+          playRestBeep();
+          toast('¡Descanso terminado! Siguiente serie 💪');
+        }
+        aw.restEndsAt = 0;
+        render();
+      }
+    }
+  }, 1000);
+
   function coachReply(prompt) {
     const p = prompt.toLowerCase();
-    const totals = Store.totalsFor(keyOf(new Date()));
+    const today = keyOf(new Date());
+    const totals = Store.totalsFor(today);
     const t = Store.state.profile.targets;
+    const proj = Store.projection();
+    const day = Store.getDay(today);
     const remaining = {
       kcal: Math.max(0, t.kcal - totals.kcal),
       p: Math.max(0, t.p - totals.p),
@@ -75,50 +167,72 @@
       g: Math.max(0, t.g - totals.g)
     };
 
+    if (p.includes('entren') || p.includes('rutina') || p.includes('ejercic') || p.includes('músculo') || p.includes('musculo')) {
+      const fitness = Store.weeklyFitnessSummary();
+      const rtId = proj.goalType === 'ganancia' ? 'rt-gym-fullbody' : 'rt-casa-fullbody';
+      return {
+        text: `Esta semana llevas ${fitness.strengthSessions} sesiones de fuerza y ${fitness.activeMinutes}/${fitness.whoGoalMin} min activos. Te sugiero iniciar hoy una rutina Full Body con sobrecarga progresiva y sumar ${Store.state.profile.stepsGoal || 8000} pasos.`,
+        suggestion: { label: 'Iniciar rutina recomendada ahora', action: 'workout', routineId: rtId, items: [] }
+      };
+    }
+
+    if (p.includes('estanc') || p.includes('lograr') || p.includes('pasos') || p.includes('peso') || p.includes('objetivo')) {
+      const checkin = Store.adaptiveCheckIn();
+      const dir = proj.isLoss ? 'bajar' : proj.isGain ? 'subir' : 'mantener';
+      const extra = checkin.ready ? ` ${checkin.detail}` : ' Pésate 3 veces por semana en ayunas para ver la tendencia suavizada, mantén tus pasos diarios y prioriza fuerza + proteína.';
+      return {
+        text: `Vas en ${proj.current} kg (tendencia ${proj.trend} kg) hacia ${proj.goal} kg. Para ${dir} de forma saludable te quedan ~${proj.weeks} semanas.${extra}`,
+        suggestion: { label: 'Abrir Mi Ruta paso a paso', action: 'open-guia', items: [] }
+      };
+    }
+
+    if (p.includes('hambre') || p.includes('saciedad') || p.includes('fibra') || p.includes('sano') || p.includes('saludable')) {
+      return {
+        text: `Hoy llevas ${totals.fiber} g de fibra (meta ${t.fiber || 25} g) y ${totals.produceServings} porciones de fruta/verdura. Para más saciedad sin pasarte de calorías: agrega ensalada grande, brócoli o yogur griego con fruta.`,
+        suggestion: { label: 'Sumar snack saciante (Yogur + Arándanos)', action: 'add', meal: 'snack1', items: [{ id: 'yogur', grams: 150 }, { id: 'arandanos', grams: 75 }] }
+      };
+    }
+
     if (p.includes('desayuno')) {
-      const items = Store.getDay(keyOf(new Date())).meals.desayuno;
+      const items = day.meals.desayuno;
       const names = items.map((i) => Store.foodById(i.id)?.name).filter(Boolean).join(' y ');
-      const breakfast = { label: 'Reemplazar mi desayuno', action: 'replace', meal: 'desayuno', items: [{ id: 'avena', grams: 200 }, { id: 'huevo', grams: 100 }] };
       return {
         text: names
-          ? `Tu desayuno de hoy lleva ${names}. Para variar sin salirte del plan, prueba avena con leche (200 g) y un huevo: aporta unos 530 kcal con proteínas y grasas más equilibradas.`
-          : 'Todavía no registraste desayuno. Una opción equilibrada: avena con leche (200 g) y huevo revuelto (100 g).',
-        suggestion: breakfast
+          ? `Tu desayuno de hoy lleva ${names}. Para variar con buena proteína y fibra: avena (50 g), leche descremada (200 g) y huevo entero (100 g) (~410 kcal y 23 g proteína).`
+          : 'Todavía no registraste desayuno. Prueba avena (50 g), leche (200 g) y huevo entero (100 g) para empezar saciado.',
+        suggestion: { label: 'Reemplazar mi desayuno', action: 'replace', meal: 'desayuno', items: [{ id: 'avena', grams: 50 }, { id: 'leche-descremada', grams: 200 }, { id: 'huevo', grams: 100 }] }
       };
     }
 
     if (p.includes('falta') || p.includes('restant') || p.includes('qued')) {
-      if (remaining.kcal === 0) return { text: 'Ya completaste tus kcal de hoy. Si tienes hambre, elige algo liviano como una manzana o un yogur natural.' };
+      if (remaining.kcal === 0) return { text: 'Ya cubriste tus calorías de hoy. Si tienes hambre real, elige algo ligero y rico en proteína o fibra (ej. pepino, manzana o yogur natural).' };
       return {
-        text: `Te quedan ${UI.fmt(remaining.kcal)} kcal, ${remaining.p} g de proteínas, ${remaining.c} g de carbs y ${remaining.g} g de grasas. Esta combinación te ayuda a completar el día.`,
+        text: `Te faltan ${UI.fmt(remaining.kcal)} kcal, ${remaining.p} g de proteína, ${remaining.c} g de carbs y ${remaining.g} g de grasas. Esta combinación equilibra tus macros de forma saludable.`,
         suggestion: {
-          label: 'Completar lo que falta', meal: 'snack1',
-          items: [{ id: 'arroz-frijoles', grams: 250 }, { id: 'pollo', grams: 150 }, { id: 'manzana', grams: 180 }]
+          label: 'Completar con almuerzo/cena balanceada', meal: 'snack1',
+          items: [{ id: 'pollo', grams: 150 }, { id: 'arroz-integral', grams: 150 }, { id: 'brocoli', grams: 150 }]
         }
       };
     }
 
     if (p.includes('cena') || p.includes('cenar')) {
       return {
-        text: 'Aquí tienes una cena equilibrada dentro de tu plan: salmón a la plancha (150 g) con ensalada grande (250 g).',
-        suggestion: { label: 'Agregar cena sugerida', meal: 'cena', items: [{ id: 'salmon', grams: 150 }, { id: 'ensalada', grams: 250 }] }
+        text: 'Cena ligera y rica en omega-3 y fibra: salmón a la plancha (150 g) con ensalada grande (250 g) y palta (50 g). Te ayuda a dormir mejor y cubrir proteínas.',
+        suggestion: { label: 'Agregar cena sugerida', action: 'add', meal: 'cena', items: [{ id: 'salmon', grams: 150 }, { id: 'ensalada', grams: 250 }, { id: 'palta', grams: 50 }] }
       };
     }
 
     if (p.includes('hola') || p.includes('buenos')) {
-      return { text: '¡Hola! Soy tu coach de nutrición. Puedo ayudarte a ajustar tus comidas, completar lo que falta del día o buscar ideas para cenar.' };
-    }
-
-    if (p.includes('peso') || p.includes('objetivo')) {
-      const proj = Store.projection();
-      return { text: `Vas en ${proj.current} kg y tu objetivo es ${proj.goal} kg. Al ritmo actual llegarías en unas ${proj.weeks} semanas. Puedes actualizar tu peso en Progreso → Actualizar Progreso.` };
+      return { text: '¡Hola! Soy tu coach saludable. Puedo ajustar tus comidas, sugerirte entrenos, ayudarte si te estancaste o armar lo que te falta hoy.' };
     }
 
     if (totals.kcal === 0) {
-      return { text: 'Aún no registraste comidas hoy. Empieza por el desayuno y vuelve a preguntarme: analizaré tus macros y te diré qué te falta.' };
+      return { text: 'Aún no registraste comidas hoy. Agrega tu primera comida o escanea un código de barras en Plan y vuelve a preguntarme.' };
     }
 
-    return { text: `Hoy llevas ${UI.fmt(totals.kcal)} de ${UI.fmt(t.kcal)} kcal, ${totals.p}/${t.p} g de proteínas, ${totals.c}/${t.c} g de carbs y ${totals.g}/${t.g} g de grasas. ${remaining.p > 10 ? 'Prioriza proteínas en tu próxima comida.' : 'Tus proteínas están encaminadas; cuida el total calórico.'}` };
+    return {
+      text: `Hoy llevas ${UI.fmt(totals.kcal)}/${UI.fmt(t.kcal)} kcal · ${totals.p}/${t.p} g prot · ${totals.fiber}/${t.fiber || 25} g fibra · ${day.steps} pasos. ${remaining.p > 15 ? 'Prioriza proteína magra en tu próxima comida.' : 'Excelente proteína; cuida hidratación y verduras.'}`
+    };
   }
 
   function coachContext() {
@@ -132,10 +246,12 @@
       totals: Store.totalsFor(today),
       targets: Store.state.profile.targets,
       goal: Store.state.profile.goal,
+      steps: day.steps,
+      workoutsToday: day.workouts,
       meals,
       streak: Store.streak(),
       projection: Store.projection(),
-      foodIds: window.APP_DATA.FOODS.map((food) => food.id)
+      foodIds: FOODS.map((food) => food.id)
     };
   }
 
@@ -158,18 +274,18 @@
       }
       Store.addChat('coach', reply.text, reply.suggestion);
       render();
-    }, 450);
+    }, 380);
   }
 
   function compressImage(dataUrl, callback) {
     const image = new Image();
     image.onload = () => {
-      const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+      const scale = Math.min(1, 720 / Math.max(image.width, image.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(image.width * scale));
       canvas.height = Math.max(1, Math.round(image.height * scale));
       canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      callback(canvas.toDataURL('image/jpeg', 0.8));
+      callback(canvas.toDataURL('image/jpeg', 0.72));
     };
     image.onerror = () => callback(dataUrl);
     image.src = dataUrl;
@@ -184,64 +300,184 @@
     target.setHours(hours || 9, minutes || 0, 0, 0);
     if (target <= now) target.setDate(target.getDate() + 1);
     reminderTimer = setTimeout(() => {
-      if (Store.state.profile.reminders) new Notification('NutriPlan', { body: 'Registra tus comidas de hoy 💪' });
+      if (Store.state.profile.reminders) new Notification('NutriPlan', { body: 'Registra tus comidas, agua y pasos de hoy 💪' });
       scheduleReminder();
     }, target - now);
   }
 
+  let activeFoodCategory = 'Todos';
+
   function filterFoods(query) {
-    const q = query.toLowerCase();
-    document.querySelectorAll('#food-list .food-row').forEach((row) => {
-      row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
+    const q = (query || '').toLowerCase();
+    document.querySelectorAll('#food-list .food-pick-row').forEach((row) => {
+      const catOk = activeFoodCategory === 'Todos' || row.dataset.cat === activeFoodCategory;
+      const textOk = !q || row.textContent.toLowerCase().includes(q);
+      row.style.display = (catOk && textOk) ? '' : 'none';
+    });
+  }
+
+  function filterExercises(query) {
+    const q = (query || '').toLowerCase();
+    document.querySelectorAll('#ex-list .food-row').forEach((row) => {
+      row.style.display = !q || row.textContent.toLowerCase().includes(q) ? '' : 'none';
     });
   }
 
   function filterPosts(query) {
-    const q = query.toLowerCase();
+    const q = (query || '').toLowerCase();
     document.querySelectorAll('#post-results .post-result').forEach((row) => {
       row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
     });
   }
 
+  function getQtyCalculation() {
+    const action = document.querySelector('[data-action="confirm-food"]');
+    const unitSelect = document.getElementById('qty-unit');
+    const count = Number(inputValue('qty-input')) || 0;
+    const opt = unitSelect && unitSelect.selectedOptions[0];
+    const unitGrams = opt ? (Number(opt.dataset.grams) || 1) : 1;
+    const unitLabel = opt ? opt.value : 'gramos';
+    const totalGrams = Math.max(0, Math.round(count * unitGrams));
+    return { foodId: action ? action.dataset.food : '', count, unitGrams, unitLabel, totalGrams };
+  }
+
   function updateQtyPreview() {
     const preview = document.getElementById('qty-preview');
     if (!preview) return;
-    const action = document.querySelector('[data-action="confirm-food"]');
-    if (!action) return;
-    const grams = Number(inputValue('qty-input')) || 0;
-    const n = Store.itemNutrition({ id: action.dataset.food, grams });
-    preview.innerHTML = `<span>≈ ${UI.fmt(n.kcal)} kcal</span><span>${n.p}P / ${n.c}C / ${n.g}G</span>`;
+    const { foodId, totalGrams } = getQtyCalculation();
+    if (!foodId) return;
+    const n = Store.itemNutrition({ id: foodId, grams: totalGrams });
+    preview.innerHTML = `<span>Total: <strong>${totalGrams} g</strong> · ≈ <strong>${UI.fmt(n.kcal)} kcal</strong></span><span>${n.p}P / ${n.c}C / ${n.g}G${n.fiber ? ` · ${n.fiber}g fib` : ''}</span>`;
+  }
+
+  async function runOpenFoodSearch(meal) {
+    const q = inputValue('food-search');
+    const box = document.getElementById('off-results');
+    if (!box) return;
+    if (q.length < 2) { toast('Escribe al menos 2 letras para buscar online'); return; }
+    box.innerHTML = '<div class="small muted" style="padding:8px 2px">🌐 Buscando en Open Food Facts…</div>';
+    try {
+      const results = await searchOpenFoodFacts(q);
+      if (!results.length) {
+        box.innerHTML = '<div class="small muted" style="padding:8px 2px">Sin resultados online. Prueba otro nombre o crea el alimento.</div>';
+        return;
+      }
+      results.forEach((f) => { onlineFoodsMap[f.id] = f; });
+      box.innerHTML = `<div class="food-section-label">🌐 Resultados Open Food Facts</div><div class="stack" style="gap:6px;margin-bottom:10px">${results.map((f) => UI.foodRow(f, meal, true)).join('')}</div>`;
+    } catch (e) {
+      box.innerHTML = '<div class="small muted" style="padding:8px 2px">No se pudo conectar con Open Food Facts. Usa los alimentos locales o crea uno propio.</div>';
+    }
+  }
+
+  async function lookupBarcodeCode(code, meal) {
+    const resBox = document.getElementById('barcode-result');
+    if (!resBox) return;
+    const clean = String(code || '').replace(/\D/g, '');
+    if (clean.length < 6) { toast('Ingresa un código válido (mín. 6 dígitos)'); return; }
+    resBox.innerHTML = '<div class="small muted">Buscando producto…</div>';
+    try {
+      const food = await lookupBarcode(clean);
+      if (!food) {
+        resBox.innerHTML = '<div class="card small muted">No encontramos ese código en Open Food Facts. Puedes crearlo manualmente.</div>';
+        return;
+      }
+      Store.cacheExternalFood(food);
+      resBox.innerHTML = `<div class="card">
+        <div class="row" style="gap:10px">
+          <div class="grow">
+            <strong>${UI.esc(food.name)}</strong>
+            <div class="tiny muted">${UI.esc(food.brand || 'Producto')} · ${food.kcal} kcal / 100g</div>
+            <div class="tiny muted">${food.p}P / ${food.c}C / ${food.g}G · ${food.fiber || 0}g fibra</div>
+          </div>
+          <button class="btn btn-sm" type="button" data-action="pick-food" data-food="${UI.esc(food.id)}" data-meal="${meal}">Agregar</button>
+        </div>
+      </div>`;
+    } catch (e) {
+      resBox.innerHTML = '<div class="card small muted">Sin conexión o producto no disponible.</div>';
+    }
+  }
+
+  async function startBarcodeCamera(meal) {
+    const video = document.getElementById('barcode-video');
+    const btn = document.getElementById('start-cam-btn');
+    if (!video || !('BarcodeDetector' in window) || !navigator.mediaDevices) {
+      toast('Cámara/escáner no disponible aquí; usa el campo de código');
+      return;
+    }
+    try {
+      scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      video.srcObject = scannerStream;
+      video.style.display = 'block';
+      if (btn) btn.style.display = 'none';
+      const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+      scannerTimer = setInterval(async () => {
+        if (!scannerStream || video.readyState < 2) return;
+        try {
+          const codes = await detector.detect(video);
+          if (codes && codes.length && codes[0].rawValue) {
+            const code = codes[0].rawValue;
+            stopScanner();
+            const input = document.getElementById('barcode-input');
+            if (input) input.value = code;
+            lookupBarcodeCode(code, meal);
+          }
+        } catch (e) {}
+      }, 300);
+    } catch (err) {
+      toast('Permiso de cámara denegado o no disponible');
+    }
+  }
+
+  async function runWgerSearch() {
+    const q = inputValue('ex-search');
+    const box = document.getElementById('wger-results');
+    if (!box) return;
+    if (q.length < 2) { toast('Escribe al menos 2 letras'); return; }
+    box.innerHTML = '<div class="small muted" style="padding:6px 0">🌐 Buscando en wger…</div>';
+    try {
+      const results = await searchWger(q);
+      if (!results.length) { box.innerHTML = '<div class="small muted">Sin resultados online.</div>'; return; }
+      results.forEach((ex) => { onlineExercisesMap[ex.id] = ex; });
+      box.innerHTML = `<div class="food-section-label">🌐 Ejercicios wger</div>` + results.map((ex) => `
+        <button class="food-row" type="button" data-action="pick-online-exercise" data-id="${UI.esc(ex.id)}" style="margin-bottom:6px">
+          <span class="food-emoji" aria-hidden="true">🌐</span>
+          <span class="food-info"><strong>${UI.esc(ex.name)}</strong><small>${UI.esc(ex.muscle)}</small></span>
+        </button>`).join('');
+    } catch (e) {
+      box.innerHTML = '<div class="small muted">No se pudo consultar wger ahora.</div>';
+    }
   }
 
   function shareProgress() {
     const proj = Store.projection();
+    const fitness = Store.weeklyFitnessSummary();
     const canvas = document.createElement('canvas');
     canvas.width = 600;
-    canvas.height = 420;
+    canvas.height = 440;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#0b0b0b';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#ffc400';
     ctx.font = 'bold 38px sans-serif';
-    ctx.fillText('NutriPlan', 40, 64);
+    ctx.fillText('NutriPlan', 40, 62);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 30px sans-serif';
-    ctx.fillText(`${proj.current} kg  →  ${proj.goal} kg`, 40, 124);
+    ctx.fillText(`${proj.current} kg  →  ${proj.goal} kg`, 40, 118);
     ctx.fillStyle = '#9b9ba1';
-    ctx.font = '20px sans-serif';
-    ctx.fillText(`Objetivo: ${Store.state.profile.goal}`, 40, 160);
-    ctx.fillText(`Racha: ${Store.streak()} días registrando`, 40, 190);
+    ctx.font = '19px sans-serif';
+    ctx.fillText(`Objetivo: ${Store.state.profile.goal} (tendencia ${proj.trend} kg)`, 40, 152);
+    ctx.fillText(`Racha: ${Store.streak()} días · Entrenos semana: ${fitness.strengthSessions}`, 40, 182);
 
     const days = Array.from({ length: 7 }, (_, i) => Store.totalsFor(keyOf(new Date(Date.now() - (6 - i) * 86400000))).kcal);
     const max = Math.max(...days, 1);
     days.forEach((value, i) => {
       const height = (value / max) * 120;
       ctx.fillStyle = i === 6 ? '#ffc400' : '#5d5d61';
-      ctx.fillRect(40 + i * 74, 330 - height, 46, height);
+      ctx.fillRect(40 + i * 74, 340 - height, 46, height);
     });
     ctx.fillStyle = '#6c6c72';
     ctx.font = '16px sans-serif';
-    ctx.fillText('Calorías de los últimos 7 días', 40, 380);
+    ctx.fillText('Calorías de los últimos 7 días', 40, 392);
     const link = document.createElement('a');
     link.download = 'nutriplan-progreso.png';
     link.href = canvas.toDataURL('image/png');
@@ -249,15 +485,31 @@
     toast('Imagen de progreso descargada');
   }
 
-  function share(postId) {
+  function share() {
     const url = location.href;
     if (navigator.share) {
-      navigator.share({ title: 'NutriPlan', text: 'Mira esta publicación en NutriPlan', url }).catch(() => {});
+      navigator.share({ title: 'NutriPlan', text: 'Mira mi progreso en NutriPlan', url }).catch(() => {});
     } else if (navigator.clipboard) {
       navigator.clipboard.writeText(url).then(() => toast('Enlace copiado al portapapeles')).catch(() => toast('No se pudo copiar el enlace'));
     } else {
       toast('Compartir no está disponible en este navegador');
     }
+  }
+
+  function collectOnboardingProfile() {
+    return {
+      name: inputValue('on-name'),
+      sex: inputValue('on-sex'),
+      weight: Number(inputValue('on-weight')) || 70,
+      targetWeight: Number(inputValue('on-target-weight')) || 68,
+      height: Number(inputValue('on-height')) || 170,
+      age: Number(inputValue('on-age')) || 30,
+      goal: inputValue('on-goal'),
+      weeklyRate: Number(inputValue('on-rate')) || 0.5,
+      stepsGoal: Number(inputValue('on-steps')) || 8000,
+      activity: Number(inputValue('on-activity')) || 1.375,
+      trainDays: Number(inputValue('on-train-days')) || 3
+    };
   }
 
   document.addEventListener('click', async (event) => {
@@ -279,39 +531,355 @@
     }
 
     switch (action) {
+      case 'go-tab':
+        tab = TABS.includes(el.dataset.tab) ? el.dataset.tab : 'plan';
+        location.hash = tab;
+        render();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        break;
+      case 'guia-sub':
+        guiaSubtab = el.dataset.sub || 'ruta';
+        render();
+        break;
       case 'select-day':
         selectedDate = el.dataset.date;
         render();
         break;
+      case 'shift-week': {
+        const delta = Number(el.dataset.dir) || 0;
+        weekAnchor = addDays(weekAnchor, delta);
+        selectedDate = keyOf(addDays(new Date(selectedDate + 'T12:00:00'), delta));
+        render();
+        break;
+      }
       case 'go-today':
         selectedDate = keyOf(new Date());
+        weekAnchor = new Date();
         render();
         break;
       case 'water': {
         const day = Store.getDay(selectedDate);
         Store.setWater(selectedDate, day.water + 1);
         render();
-        toast(day.water >= Store.state.profile.waterGoal ? '¡Meta de agua cumplida! 💧' : `Vas por ${day.water + 1} vasos de agua`);
+        toast(day.water >= Store.state.profile.waterGoal ? '¡Meta de agua cumplida! 💧' : `Vas por ${day.water} vasos de agua`);
         break;
       }
+      case 'open-install':
+        openModal(UI.installGuide(pwaInfo()));
+        break;
+      case 'trigger-native-install':
+        if (!deferredPrompt) { toast('Usa el menú de tu navegador para instalar'); break; }
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice.catch(() => {});
+        deferredPrompt = null;
+        closeModal();
+        break;
+      case 'copy-app-url':
+        if (navigator.clipboard) navigator.clipboard.writeText(location.origin + location.pathname).then(() => toast('Enlace copiado'));
+        break;
       case 'dismiss-banner':
         Store.dismissBanner();
         render();
         break;
       case 'quick-add':
+        activeFoodCategory = 'Todos';
         openModal(UI.addFood('desayuno'));
         break;
       case 'add-food':
+        activeFoodCategory = 'Todos';
         openModal(UI.addFood(el.dataset.meal));
         break;
+      case 'filter-food-cat':
+        activeFoodCategory = el.dataset.cat || 'Todos';
+        document.querySelectorAll('.cat-pill').forEach((b) => b.classList.toggle('active', b.dataset.cat === activeFoodCategory));
+        filterFoods(inputValue('food-search'));
+        break;
+      case 'search-off':
+        runOpenFoodSearch(el.dataset.meal);
+        break;
+      case 'barcode-modal':
+        openModal(UI.barcodeScanner(el.dataset.meal));
+        break;
+      case 'start-barcode-cam':
+        startBarcodeCamera(el.dataset.meal);
+        break;
+      case 'lookup-barcode':
+        lookupBarcodeCode(inputValue('barcode-input'), el.dataset.meal);
+        break;
+      case 'pick-online-food': {
+        const ext = onlineFoodsMap[el.dataset.food];
+        if (!ext) break;
+        Store.cacheExternalFood(ext);
+        openModal(UI.quantity(ext.id, el.dataset.meal));
+        updateQtyPreview();
+        break;
+      }
       case 'pick-food':
         openModal(UI.quantity(el.dataset.food, el.dataset.meal));
         updateQtyPreview();
         break;
+      case 'edit-food-entry': {
+        const entry = Store.getDay(selectedDate).meals[el.dataset.meal]?.[Number(el.dataset.index)];
+        if (!entry) break;
+        openModal(UI.quantity(entry.id, el.dataset.meal, Number(el.dataset.index)));
+        updateQtyPreview();
+        break;
+      }
+      case 'copy-yesterday': {
+        const n = Store.copyMealFromYesterday(selectedDate, el.dataset.meal);
+        render();
+        toast(n ? `Se copiaron ${n} alimentos de ayer` : 'No había alimentos ayer');
+        break;
+      }
       case 'toggle-fav':
         Store.toggleFavorite(el.dataset.food);
         openModal(UI.addFood(el.dataset.meal));
         break;
+      case 'photo-food':
+        pendingFoodPhoto = null;
+        openModal(UI.photoFood(el.dataset.meal));
+        break;
+      case 'save-photo-food': {
+        const name = inputValue('photo-food-name');
+        const kcal = Number(inputValue('photo-food-kcal'));
+        if (!name || !Number.isFinite(kcal) || kcal < 0) { toast('Agrega un nombre y las calorías'); break; }
+        const custom = Store.addCustomFood({
+          name,
+          grams: Number(inputValue('photo-food-grams')) || 100,
+          kcal,
+          p: Number(inputValue('photo-food-p')) || 0,
+          c: Number(inputValue('photo-food-c')) || 0,
+          g: Number(inputValue('photo-food-g')) || 0,
+          fiber: Number(inputValue('photo-food-fiber')) || 0,
+          photo: pendingFoodPhoto
+        });
+        Store.addFood(selectedDate, el.dataset.meal, custom.id, custom.qty, `porción (${custom.qty} g)`, 1);
+        pendingFoodPhoto = null;
+        closeModal();
+        toast('Alimento guardado y agregado');
+        break;
+      }
+      case 'confirm-food': {
+        const calc = getQtyCalculation();
+        if (!calc.totalGrams || calc.totalGrams < 1) { toast('Ingresa una cantidad válida'); break; }
+        const editIdx = el.dataset.editIndex;
+        if (editIdx !== undefined) {
+          Store.updateFoodGrams(selectedDate, el.dataset.meal, Number(editIdx), calc.totalGrams, calc.unitLabel, calc.count);
+          closeModal();
+          toast('Cantidad actualizada');
+        } else {
+          Store.addFood(selectedDate, el.dataset.meal, el.dataset.food, calc.totalGrams, calc.unitLabel, calc.count);
+          closeModal();
+          const f = Store.foodById(el.dataset.food);
+          toast(`${f ? f.name : 'Alimento'} agregado`);
+        }
+        break;
+      }
+      case 'remove-food':
+        Store.removeFood(selectedDate, el.dataset.meal, Number(el.dataset.index));
+        render();
+        toast('Alimento eliminado');
+        break;
+      case 'finish-day':
+        Store.finishDay(selectedDate);
+        render();
+        toast('Día terminado. ¡Buen trabajo!');
+        break;
+      case 'steps-modal':
+        openModal(UI.stepsModal(selectedDate));
+        break;
+      case 'add-steps':
+        Store.addSteps(selectedDate, Number(el.dataset.steps) || 1000);
+        render();
+        toast(`+${el.dataset.steps || 1000} pasos sumados 👣`);
+        break;
+      case 'save-steps': {
+        const steps = Number(inputValue('steps-input'));
+        const goal = Number(inputValue('steps-goal-input'));
+        if (Number.isFinite(steps)) Store.setSteps(selectedDate, steps);
+        if (goal >= 2000) { Store.state.profile.stepsGoal = goal; Store.save(); }
+        closeModal();
+        toast('Pasos actualizados');
+        break;
+      }
+      case 'start-workout':
+        Store.startWorkout(el.dataset.routine || null);
+        tab = 'entreno';
+        location.hash = 'entreno';
+        render();
+        toast('Entreno iniciado. ¡A darle!');
+        break;
+      case 'toggle-set': {
+        const exIdx = Number(el.dataset.ex);
+        const sIdx = Number(el.dataset.set);
+        const set = Store.state.activeWorkout?.exercises[exIdx]?.sets[sIdx];
+        if (!set) break;
+        Store.updateActiveSet(exIdx, sIdx, { done: !set.done });
+        restBeeped = false;
+        render();
+        break;
+      }
+      case 'add-set':
+        Store.addSetToActive(Number(el.dataset.ex));
+        render();
+        break;
+      case 'remove-active-ex':
+        Store.removeExerciseFromActive(Number(el.dataset.ex));
+        render();
+        break;
+      case 'ex-tip':
+        toast(el.dataset.tip || 'Mantén técnica controlada');
+        break;
+      case 'rest-start':
+        restBeeped = false;
+        Store.startRestTimer(Number(el.dataset.sec) || 90);
+        render();
+        break;
+      case 'rest-adj':
+        Store.adjustRestTimer(Number(el.dataset.sec) || 0);
+        render();
+        break;
+      case 'rest-clear':
+        Store.clearRestTimer();
+        render();
+        break;
+      case 'open-ex-picker':
+        openModal(UI.exercisePickerModal());
+        break;
+      case 'search-wger':
+        runWgerSearch();
+        break;
+      case 'pick-exercise': {
+        const ex = EXERCISES.find((x) => x.id === el.dataset.id);
+        if (ex) Store.addExerciseToActive(ex);
+        closeModal();
+        toast('Ejercicio agregado');
+        break;
+      }
+      case 'pick-online-exercise': {
+        const ex = onlineExercisesMap[el.dataset.id];
+        if (ex) Store.addExerciseToActive(ex);
+        closeModal();
+        toast('Ejercicio agregado');
+        break;
+      }
+      case 'finish-workout': {
+        const w = Store.finishActiveWorkout(selectedDate);
+        render();
+        toast(w ? `Entreno guardado: ${w.setsCompleted} series · ~${w.kcal} kcal${w.prs ? ` · 🏆 ${w.prs} PR` : ''}` : 'Entreno finalizado');
+        break;
+      }
+      case 'discard-workout':
+        if (confirm('¿Descartar el entreno actual?')) {
+          Store.discardActiveWorkout();
+          render();
+          toast('Entreno descartado');
+        }
+        break;
+      case 'cardio-modal':
+        openModal(UI.cardioModal());
+        break;
+      case 'save-cardio': {
+        const actId = inputValue('cardio-act');
+        const mins = Number(inputValue('cardio-min')) || 30;
+        const note = inputValue('cardio-note');
+        const entry = Store.logCardio(selectedDate, actId, mins, note);
+        closeModal();
+        toast(`${entry.name} registrado (~${entry.kcal} kcal)`);
+        break;
+      }
+      case 'remove-day-workout':
+        Store.removeWorkoutFromDay(selectedDate, el.dataset.id);
+        render();
+        toast('Sesión eliminada');
+        break;
+      case 'new-routine':
+        openModal(UI.newRoutineModal());
+        break;
+      case 'save-routine': {
+        const name = inputValue('rt-name');
+        const ids = [...document.querySelectorAll('.rt-ex-check:checked')].map((c) => c.value);
+        if (!name || !ids.length) { toast('Escribe un nombre y elige al menos 1 ejercicio'); break; }
+        Store.saveCustomRoutine(name, ids);
+        closeModal();
+        toast('Rutina guardada');
+        break;
+      }
+      case 'workout-detail':
+        openModal(UI.workoutDetailModal(el.dataset.id));
+        break;
+      case 'toggle-habit':
+        Store.toggleHabit(selectedDate, el.dataset.habit);
+        render();
+        break;
+      case 'set-sleep':
+        Store.setSleep(selectedDate, Number(el.dataset.hours) || 7.5);
+        render();
+        toast(`Sueño registrado: ${el.dataset.hours} h 😴`);
+        break;
+      case 'apply-template': {
+        const tpl = (HEALTHY_MEAL_TEMPLATES || []).find((t) => t.id === el.dataset.tpl);
+        if (!tpl) break;
+        Store.applyMealTemplate(selectedDate, tpl);
+        toast(`"${tpl.name}" agregado a tu Plan de hoy`);
+        break;
+      }
+      case 'apply-adaptive': {
+        const nextKcal = Number(el.dataset.kcal);
+        if (!nextKcal) break;
+        const applied = Store.applyAdaptiveTargets(nextKcal);
+        render();
+        toast(`Meta ajustada a ${UI.fmt(applied)} kcal/día`);
+        break;
+      }
+      case 'edit-targets':
+        openModal(UI.targets());
+        break;
+      case 'save-targets': {
+        const targets = {
+          kcal: Math.max(1000, Number(inputValue('target-kcal')) || 2000),
+          p: Number(inputValue('target-p')) || 0,
+          c: Number(inputValue('target-c')) || 0,
+          g: Number(inputValue('target-g')) || 0,
+          fiber: Number(inputValue('target-fiber')) || 25
+        };
+        Store.state.profile.targets = targets;
+        Store.save();
+        closeModal();
+        toast('Objetivos actualizados');
+        break;
+      }
+      case 'weight':
+        openModal(UI.weight());
+        break;
+      case 'onboard-demo': {
+        const demo = window.APP_DATA.seededState();
+        demo.profile.onboarded = true;
+        Store.replaceState(demo);
+        closeModal();
+        toast('Modo demo activado. Ya puedes registrar todo.');
+        break;
+      }
+      case 'onboard-real': {
+        const profile = collectOnboardingProfile();
+        Store.replaceState(window.APP_DATA.realState(profile));
+        closeModal();
+        toast('¡Tu plan saludable está listo!');
+        break;
+      }
+      case 'recalc-profile':
+        openModal(UI.onboarding(true));
+        break;
+      case 'save-recalc': {
+        const profile = collectOnboardingProfile();
+        const fresh = window.APP_DATA.realState(profile);
+        Store.state.profile = { ...Store.state.profile, ...fresh.profile, onboarded: true, demo: false };
+        Store.addWeight(profile.weight);
+        Store.save();
+        closeModal();
+        toast('Metas recalculadas con tu perfil');
+        break;
+      }
       case 'new-post':
         pendingPostPhoto = null;
         openModal(UI.newPost());
@@ -336,93 +904,10 @@
           Store.state.profile.reminders = !Store.state.profile.reminders;
           Store.save();
           scheduleReminder();
-          openModal(UI.settings());
+          openModal(UI.settings(pwaInfo()));
           toast(Store.state.profile.reminders ? 'Recordatorio activado' : 'Recordatorio desactivado');
         });
         break;
-      case 'photo-food':
-        pendingFoodPhoto = null;
-        openModal(UI.photoFood(el.dataset.meal));
-        break;
-      case 'save-photo-food': {
-        const name = inputValue('photo-food-name');
-        const kcal = Number(inputValue('photo-food-kcal'));
-        if (!name || !kcal) { toast('Agrega un nombre y las calorías estimadas'); break; }
-        if (!pendingFoodPhoto) { toast('Elige una foto del alimento'); break; }
-        const custom = Store.addCustomFood({
-          name, grams: Number(inputValue('photo-food-grams')) || 250, kcal,
-          p: Number(inputValue('photo-food-p')) || 0,
-          c: Number(inputValue('photo-food-c')) || 0,
-          g: Number(inputValue('photo-food-g')) || 0,
-          photo: pendingFoodPhoto
-        });
-        Store.addFood(selectedDate, el.dataset.meal, custom.id, custom.qty);
-        pendingFoodPhoto = null;
-        closeModal();
-        toast('Comida con foto guardada');
-        break;
-      }
-      case 'confirm-food': {
-        const grams = Number(inputValue('qty-input'));
-        if (!grams || grams < 1) { toast('Ingresa una cantidad válida'); break; }
-        const unitSelect = document.getElementById('qty-unit');
-        Store.addFood(selectedDate, el.dataset.meal, el.dataset.food, grams, unitSelect ? unitSelect.value : 'gramos');
-        closeModal();
-        toast(`${Store.foodById(el.dataset.food).name} agregado`);
-        break;
-      }
-      case 'remove-food':
-        Store.removeFood(selectedDate, el.dataset.meal, Number(el.dataset.index));
-        render();
-        toast('Alimento eliminado');
-        break;
-      case 'finish-day':
-        Store.finishDay(selectedDate);
-        render();
-        toast('Día terminado. ¡Buen trabajo!');
-        break;
-      case 'edit-targets':
-        openModal(UI.targets());
-        break;
-      case 'save-targets': {
-        const targets = {
-          kcal: Number(inputValue('target-kcal')) || 2000,
-          p: Number(inputValue('target-p')) || 0,
-          c: Number(inputValue('target-c')) || 0,
-          g: Number(inputValue('target-g')) || 0
-        };
-        Store.state.profile.targets = targets;
-        Store.save();
-        closeModal();
-        toast('Objetivos actualizados');
-        break;
-      }
-      case 'weight':
-        openModal(UI.weight());
-        break;
-      case 'onboard-demo': {
-        const demo = window.APP_DATA.seededState();
-        demo.profile.onboarded = true;
-        Store.replaceState(demo);
-        closeModal();
-        toast('Modo demo activado. Puedes empezar a registrar comidas.');
-        break;
-      }
-      case 'onboard-real': {
-        const profile = {
-          name: inputValue('on-name'),
-          sex: inputValue('on-sex'),
-          weight: Number(inputValue('on-weight')) || 70,
-          height: Number(inputValue('on-height')) || 170,
-          age: Number(inputValue('on-age')) || 30,
-          goal: inputValue('on-goal'),
-          activity: Number(inputValue('on-activity')) || 1.375
-        };
-        Store.replaceState(window.APP_DATA.realState(profile));
-        closeModal();
-        toast('Tu plan está listo');
-        break;
-      }
       case 'sync':
         openModal(UI.sync());
         break;
@@ -515,9 +1000,6 @@
       case 'search':
         openModal(UI.socialSearch());
         break;
-      case 'filter-post':
-        filterPosts(inputValue('social-search'));
-        break;
       case 'coach-chip':
         sendCoach(el.dataset.prompt);
         break;
@@ -525,6 +1007,21 @@
         const msg = Store.state.chat[Number(el.dataset.index)];
         if (!msg || !msg.suggestion) break;
         const suggestion = msg.suggestion;
+        if (suggestion.action === 'workout') {
+          Store.startWorkout(suggestion.routineId || null);
+          tab = 'entreno';
+          location.hash = 'entreno';
+          render();
+          toast('Rutina iniciada');
+          break;
+        }
+        if (suggestion.action === 'open-guia') {
+          tab = 'guia';
+          guiaSubtab = 'ruta';
+          location.hash = 'guia';
+          render();
+          break;
+        }
         const { meal, items } = suggestion;
         const today = keyOf(new Date());
         if (suggestion.action === 'undo') {
@@ -548,7 +1045,7 @@
         toast('Elige una foto en Progreso → Fotos');
         break;
       case 'settings':
-        openModal(UI.settings());
+        openModal(UI.settings(pwaInfo()));
         break;
       case 'save-profile': {
         const name = inputValue('profile-name');
@@ -569,7 +1066,7 @@
         toast('Conversación borrada');
         break;
       case 'export-data': {
-        const blob = new Blob([JSON.stringify(Store.state, null, 2)], { type: 'application/json' });
+        const blob = new Blob([JSON.stringify(Store.exportableState(), null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
@@ -597,12 +1094,29 @@
 
   document.addEventListener('input', (event) => {
     if (event.target.id === 'food-search') filterFoods(event.target.value);
+    if (event.target.id === 'ex-search') filterExercises(event.target.value);
     if (event.target.id === 'social-search') filterPosts(event.target.value);
     if (event.target.id === 'qty-input') updateQtyPreview();
     if (event.target.id === 'qty-unit') {
       const option = event.target.selectedOptions[0];
       const input = document.getElementById('qty-input');
-      if (option && input) { input.value = option.dataset.grams; updateQtyPreview(); }
+      const action = document.querySelector('[data-action="confirm-food"]');
+      if (option && input) {
+        const unitG = Number(option.dataset.grams) || 1;
+        const food = action ? Store.foodById(action.dataset.food) : null;
+        input.value = unitG === 1 ? (food?.qty || 100) : 1;
+        updateQtyPreview();
+      }
+    }
+    if (event.target.dataset && event.target.dataset.setField) {
+      const exIdx = Number(event.target.dataset.ex);
+      const sIdx = Number(event.target.dataset.set);
+      const field = event.target.dataset.setField;
+      const aw = Store.state.activeWorkout;
+      if (aw && aw.exercises[exIdx] && aw.exercises[exIdx].sets[sIdx]) {
+        aw.exercises[exIdx].sets[sIdx][field] = Math.max(0, Number(event.target.value) || 0);
+        try { localStorage.setItem('nutriplan.state.v1', JSON.stringify(Store.state)); } catch (e) {}
+      }
     }
     if (event.target.id === 'coach-input') {
       const send = document.getElementById('coach-send');
@@ -683,14 +1197,31 @@
 
   window.addEventListener('hashchange', () => {
     const next = location.hash.slice(1);
-    if (TABS.includes(next) && next !== tab) {
+    if (next === 'social') {
+      tab = 'guia';
+      guiaSubtab = 'comunidad';
+      render();
+    } else if (TABS.includes(next) && next !== tab) {
       tab = next;
       render();
     }
   });
 
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (!modalRoot.innerHTML) render();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    toast('¡NutriPlan instalada en tu dispositivo! 🎉');
+    if (!modalRoot.innerHTML) render();
+  });
+
   render();
   scheduleReminder();
+  Store.initMedia().then(() => { if (!modalRoot.innerHTML) render(); });
 
   Store.hydrate().then((changed) => {
     if (changed) {
@@ -698,7 +1229,7 @@
       render();
       toast('Datos actualizados desde la nube');
     }
-    if (!Store.state.profile.onboarded) openModal(UI.onboarding());
+    if (!Store.state.profile.onboarded) openModal(UI.onboarding(false));
   });
 
   if (globalThis.Api && Api.enabled) {
@@ -717,6 +1248,7 @@
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js')
         .then((registration) => {
+          swReady = true;
           if (registration.waiting) registration.waiting.postMessage('SKIP_WAITING');
         })
         .catch((error) => console.warn('Service worker no disponible:', error));

@@ -1,30 +1,8 @@
-/* Datos base y utilidades de fecha. Sin dependencias externas. */
+/* Datos base, cálculo metabólico saludable y utilidades de fecha. */
 (function (global) {
   'use strict';
 
-  const FOODS = [
-    { id: 'pan-palta', name: 'Pan integral con palta', emoji: '🥑', category: 'Desayuno', qty: 100, kcal: 134, p: 7.3, c: 17.6, g: 4.2 },
-    { id: 'avena', name: 'Avena con leche', emoji: '🥣', category: 'Desayuno', qty: 200, kcal: 116, p: 6.5, c: 15.2, g: 3.1 },
-    { id: 'huevo', name: 'Huevo revuelto', emoji: '🍳', category: 'Desayuno', qty: 100, kcal: 148, p: 11, c: 1.5, g: 11 },
-    { id: 'yogur', name: 'Yogur griego natural', emoji: '🥛', category: 'Snacks', qty: 150, kcal: 59, p: 10, c: 3.6, g: 0.4 },
-    { id: 'yogur-nueces', name: 'Yogur con nueces', emoji: '🥜', category: 'Snacks', qty: 100, kcal: 220, p: 12, c: 18, g: 12 },
-    { id: 'plato-pollo', name: 'Pasta con pollo', emoji: '🍝', category: 'Almuerzo', qty: 250, kcal: 190, p: 14, c: 24, g: 4 },
-    { id: 'arroz-frijoles', name: 'Arroz con frijoles', emoji: '🍚', category: 'Almuerzo', qty: 250, kcal: 160, p: 7, c: 30, g: 1.5 },
-    { id: 'pollo', name: 'Pechuga de pollo', emoji: '🍗', category: 'Almuerzo', qty: 150, kcal: 165, p: 31, c: 0, g: 3.6 },
-    { id: 'atun', name: 'Atún al natural', emoji: '🐟', category: 'Almuerzo', qty: 120, kcal: 132, p: 28, c: 0, g: 1.3 },
-    { id: 'salmon', name: 'Salmón a la plancha', emoji: '🍣', category: 'Cena', qty: 150, kcal: 208, p: 20, c: 0, g: 13 },
-    { id: 'papas-atun', name: 'Papas con atún', emoji: '🥔', category: 'Cena', qty: 250, kcal: 136, p: 12, c: 12, g: 4.4 },
-    { id: 'ensalada', name: 'Ensalada grande', emoji: '🥗', category: 'Cena', qty: 250, kcal: 45, p: 2.5, c: 7, g: 1.2 },
-    { id: 'tortilla', name: 'Tortilla de harina', emoji: '🫓', category: 'Cena', qty: 60, kcal: 312, p: 8, c: 52, g: 8 },
-    { id: 'platano', name: 'Plátano', emoji: '🍌', category: 'Snacks', qty: 120, kcal: 89, p: 1.1, c: 23, g: 0.3 },
-    { id: 'manzana', name: 'Manzana', emoji: '🍎', category: 'Snacks', qty: 180, kcal: 52, p: 0.3, c: 14, g: 0.2 },
-    { id: 'nueces', name: 'Nueces', emoji: '🌰', category: 'Snacks', qty: 30, kcal: 654, p: 15, c: 14, g: 65 },
-    { id: 'aceite', name: 'Aceite de oliva', emoji: '🫒', category: 'Otros', qty: 10, kcal: 884, p: 0, c: 0, g: 100 },
-    { id: 'cafe-leche', name: 'Café con leche', emoji: '☕', category: 'Otros', qty: 250, kcal: 45, p: 2.6, c: 4.8, g: 1.8 },
-    { id: 'lentejas', name: 'Lentejas cocidas', emoji: '🫘', category: 'Cena', qty: 250, kcal: 116, p: 9, c: 20, g: 0.4 },
-    { id: 'queso', name: 'Queso fresco', emoji: '🧀', category: 'Snacks', qty: 60, kcal: 265, p: 17, c: 3, g: 20 }
-  ];
-
+  const FOODS = (global.APP_FOODS && global.APP_FOODS.FOODS) || [];
   const MEALS = [
     { id: 'desayuno', label: 'Desayuno', emoji: '🌅' },
     { id: 'almuerzo', label: 'Almuerzo', emoji: '☀️' },
@@ -36,18 +14,18 @@
   const SOCIAL_POSTS = [
     {
       id: 'p1', user: 'Camila R.', avatar: '🧑🏽‍🦱', time: 'hace 2 h',
-      text: 'Hoy tocó entrenar pierna 🍗 Después de 3 semanas siguiendo el plan, ya se nota la diferencia en el peso. ¡Vamos con todo!',
-      tag: 'Ganancia muscular', likes: 24, comments: [{ user: 'Diego M.', text: '¡Excelente! 💪' }]
+      text: 'Hoy tocó entrenar pierna 🏋️‍♀️ Después de 3 semanas siguiendo la rutina y el plan de proteínas, ya subí 5 kg en sentadilla. ¡Vamos con todo!',
+      tag: 'Ganancia muscular', likes: 24, comments: [{ user: 'Diego M.', text: '¡Excelente progreso! 💪' }]
     },
     {
       id: 'p2', user: 'Mateo G.', avatar: '🧔🏽', time: 'hace 5 h',
-      text: 'El desayuno que más me está ayudando: pan integral con palta y huevo. Simple, llena y me da energía para toda la mañana.',
+      text: 'El desayuno que más saciedad me da: tostada integral con palta y 2 huevos + café. Simple, rápido y llego sin hambre al almuerzo.',
       tag: 'Desayunos', likes: 17, comments: []
     },
     {
       id: 'p3', user: 'Lucía F.', avatar: '👩🏻‍🦰', time: 'ayer',
-      text: 'Consejo para quienes empiezan: no obsesionarse con el número de la báscula. Registrar las comidas ya es un gran paso ✅',
-      tag: 'Consejos', likes: 42, comments: [{ user: 'Ana P.', text: 'Totalmente cierto 🙌' }]
+      text: 'Consejo para quienes empiezan: no se obsesionen con la báscula de un día. Sumar 8.000 pasos y mirar la tendencia semanal cambia todo ✅',
+      tag: 'Hábitos', likes: 42, comments: [{ user: 'Ana P.', text: 'Totalmente cierto 🙌' }]
     }
   ];
 
@@ -77,124 +55,209 @@
     return d;
   }
 
+  function calculateTargets(profile) {
+    const weight = Math.max(30, Number(profile.weight) || 70);
+    const height = Math.max(120, Number(profile.height) || 170);
+    const age = Math.max(14, Number(profile.age) || 30);
+    const sex = profile.sex === 'femenino' ? 'femenino' : 'masculino';
+    const activity = Number(profile.activity) || 1.375;
+    const goal = profile.goal || 'mantenimiento';
+    const weeklyRate = Math.max(0.1, Math.min(0.9, Number(profile.weeklyRate) || 0.5));
+
+    const bmr = 10 * weight + 6.25 * height - 5 * age + (sex === 'femenino' ? -161 : 5);
+    const tdee = bmr * activity;
+    const minKcal = sex === 'femenino' ? 1200 : 1500;
+
+    let rawKcal = tdee;
+    if (goal === 'perdida') {
+      const deficit = Math.min(750, Math.max(250, Math.round((weeklyRate * 7700) / 7)));
+      rawKcal = tdee - deficit;
+    } else if (goal === 'ganancia') {
+      const surplus = Math.min(450, Math.max(180, Math.round((weeklyRate * 7700) / 7)));
+      rawKcal = tdee + surplus;
+    } else if (goal === 'recomposicion') {
+      rawKcal = tdee - 150;
+    }
+
+    const clampedToFloor = goal !== 'ganancia' && rawKcal < minKcal;
+    const kcal = Math.max(minKcal, Math.round(rawKcal / 10) * 10);
+
+    const hM = height / 100;
+    const bmi = weight / (hM * hM);
+    const refWeight = bmi > 30 ? Math.min(weight, Math.round(25 * hM * hM * 1.1)) : weight;
+
+    const proteinPerKg = goal === 'recomposicion' ? 2.0 : goal === 'perdida' ? 1.9 : goal === 'ganancia' ? 1.8 : 1.6;
+    const p = Math.round(refWeight * proteinPerKg);
+    const minFat = Math.round(refWeight * 0.65);
+    const targetFat = Math.max(minFat, Math.round((kcal * 0.26) / 9));
+    const maxFatForCarbs = Math.max(minFat, Math.floor((kcal - p * 4 - 200) / 9));
+    const g = Math.min(targetFat, maxFatForCarbs);
+    const c = Math.max(50, Math.round((kcal - p * 4 - g * 9) / 4));
+    const fiber = Math.max(25, Math.round((kcal / 1000) * 14));
+    const waterGoal = Math.max(6, Math.min(14, Math.round((weight * 0.035) / 0.25)));
+
+    return { kcal, p, c, g, fiber, waterGoal, bmr: Math.round(bmr), tdee: Math.round(tdee), clampedToFloor };
+  }
+
   function seededState() {
     const today = keyOf(new Date());
     const back = (n) => keyOf(addDays(new Date(), -n));
 
     return {
-      version: 2,
+      version: 3,
       syncCode: null,
       updatedAt: 0,
       profile: {
         onboarded: false,
         demo: true,
-        name: 'T',
-        goal: 'Ganancia Muscular',
-        emoji: '💪',
-        startWeight: 60,
-        targetWeight: 66,
-        weeklyRate: 0.6,
-        waterGoal: 8,
+        name: 'Alex',
+        goal: 'Pérdida de Grasa Saludable',
+        goalType: 'perdida',
+        emoji: '🔥',
+        startWeight: 78,
+        targetWeight: 72,
+        weeklyRate: 0.5,
+        age: 30,
+        height: 174,
+        sex: 'masculino',
+        activity: 1.375,
+        trainDays: 3,
+        stepsGoal: 8000,
+        waterGoal: 9,
         reminders: false,
         reminderTime: '09:00',
-        targets: { kcal: 2354, p: 108, c: 304, g: 78 }
+        targets: { kcal: 1950, p: 148, c: 198, g: 63, fiber: 27 }
       },
       days: {
         [today]: {
-          water: 3,
+          water: 5,
+          steps: 5400,
+          sleep: 7.5,
+          habits: {},
           finished: false,
+          workouts: [{ id: 'w-demo-0', name: 'Caminata rápida', type: 'cardio', durationMin: 30, kcal: 165 }],
           meals: {
-            desayuno: [{ id: 'pan-palta', grams: 478 }],
-            almuerzo: [{ id: 'plato-pollo', grams: 250 }, { id: 'arroz-frijoles', grams: 350 }, { id: 'aceite', grams: 15 }],
+            desayuno: [{ id: 'pan-palta', grams: 120, count: 1.3, unit: 'tostada' }, { id: 'huevo', grams: 100, count: 2, unit: 'unidad' }],
+            almuerzo: [{ id: 'pollo', grams: 160, count: 1, unit: 'filete mediano' }, { id: 'arroz-integral', grams: 150, count: 1, unit: 'porción' }, { id: 'brocoli', grams: 150, count: 1, unit: 'porción' }],
             cena: [],
-            snack1: [{ id: 'yogur-nueces', grams: 200 }, { id: 'platano', grams: 80 }]
+            snack1: [{ id: 'yogur', grams: 150, count: 1, unit: 'envase' }, { id: 'manzana', grams: 180, count: 1, unit: 'unidad mediana' }],
+            snack2: []
           }
         },
         [back(1)]: {
-          water: 6, finished: true,
+          water: 8, steps: 8600, sleep: 8, habits: {}, finished: true,
+          workouts: [{ id: 'w-demo-1', name: 'Fuerza Full Body (3 días/sem)', type: 'fuerza', durationMin: 45, kcal: 280 }],
           meals: {
-            desayuno: [{ id: 'avena', grams: 220 }],
-            almuerzo: [{ id: 'arroz-frijoles', grams: 400 }],
-            cena: [{ id: 'salmon', grams: 180 }],
-            snack1: [{ id: 'manzana', grams: 180 }]
+            desayuno: [{ id: 'avena', grams: 50 }, { id: 'leche-descremada', grams: 250 }, { id: 'platano', grams: 120 }],
+            almuerzo: [{ id: 'arroz-frijoles', grams: 250 }, { id: 'pollo', grams: 150 }, { id: 'ensalada', grams: 200 }],
+            cena: [{ id: 'salmon', grams: 150 }, { id: 'ensalada', grams: 250 }],
+            snack1: [{ id: 'almendras', grams: 28 }],
+            snack2: []
           }
         },
         [back(2)]: {
-          water: 5, finished: true,
+          water: 7, steps: 7900, sleep: 7, habits: {}, finished: true,
+          workouts: [],
           meals: {
-            desayuno: [{ id: 'huevo', grams: 150 }],
-            almuerzo: [{ id: 'pollo', grams: 200 }],
-            cena: [{ id: 'lentejas', grams: 300 }],
-            snack1: [{ id: 'platano', grams: 120 }]
+            desayuno: [{ id: 'huevo', grams: 150 }, { id: 'pan-integral', grams: 60 }],
+            almuerzo: [{ id: 'pollo', grams: 180 }, { id: 'papa', grams: 200 }, { id: 'tomate', grams: 150 }],
+            cena: [{ id: 'lentejas', grams: 220 }, { id: 'espinaca', grams: 120 }],
+            snack1: [{ id: 'platano', grams: 120 }],
+            snack2: []
           }
         },
         [back(3)]: {
-          water: 7, finished: true,
+          water: 8, steps: 9200, sleep: 7.5, habits: {}, finished: true,
+          workouts: [{ id: 'w-demo-2', name: 'Casa Sin Equipo (Full Body)', type: 'fuerza', durationMin: 30, kcal: 210 }],
           meals: {
-            desayuno: [{ id: 'pan-palta', grams: 300 }],
-            almuerzo: [{ id: 'atun', grams: 150 }],
-            cena: [{ id: 'papas-atun', grams: 300 }],
-            snack1: [{ id: 'yogur', grams: 200 }]
+            desayuno: [{ id: 'pan-palta', grams: 180 }],
+            almuerzo: [{ id: 'atun', grams: 120 }, { id: 'quinoa', grams: 160 }, { id: 'ensalada', grams: 200 }],
+            cena: [{ id: 'papas-atun', grams: 280 }],
+            snack1: [{ id: 'yogur', grams: 150 }],
+            snack2: []
           }
         }
       },
       weights: [
-        { date: back(21), kg: 58.6 },
-        { date: back(14), kg: 59.1 },
-        { date: back(7), kg: 59.6 },
-        { date: today, kg: 60 }
+        { date: back(21), kg: 78.0 },
+        { date: back(14), kg: 77.4 },
+        { date: back(7), kg: 76.9 },
+        { date: today, kg: 76.4 }
       ],
+      workouts: [
+        {
+          id: 'w-demo-1',
+          date: back(1),
+          name: 'Fuerza Full Body (3 días/sem)',
+          type: 'fuerza',
+          durationMin: 45,
+          kcal: 280,
+          volumeKg: 3120,
+          setsCompleted: 14,
+          exercises: [
+            { id: 'sentadilla-copa', name: 'Sentadilla goblet (mancuerna)', muscle: 'Piernas', sets: [{ weight: 16, reps: 12, done: true }, { weight: 16, reps: 12, done: true }, { weight: 18, reps: 10, done: true }] },
+            { id: 'press-banca', name: 'Press de banca', muscle: 'Pecho', sets: [{ weight: 40, reps: 10, done: true }, { weight: 45, reps: 8, done: true }, { weight: 45, reps: 8, done: true }] },
+            { id: 'jalon-pecho', name: 'Jalón al pecho en polea', muscle: 'Espalda', sets: [{ weight: 35, reps: 12, done: true }, { weight: 40, reps: 10, done: true }, { weight: 40, reps: 10, done: true }] }
+          ]
+        }
+      ],
+      customRoutines: [],
+      activeWorkout: null,
       photos: [],
       customFoods: [],
-      favorites: [],
-      recentFoods: [],
+      cachedFoods: [],
+      favorites: ['huevo', 'pollo', 'avena'],
+      recentFoods: ['pollo', 'huevo', 'yogur', 'platano'],
       posts: [],
-      metrics: [{ id: 'm1', name: 'Cintura', value: 78, unit: 'cm', date: today }],
+      metrics: [{ id: 'm1', name: 'Cintura', value: '86', unit: 'cm', date: today }],
       social: { likes: {}, comments: {}, joined: {} },
       chat: [],
-      bannerDismissed: false
+      bannerDismissed: false,
+      lastCheckInAt: 0
     };
-  }
-
-  function calculateTargets(profile) {
-    const weight = Number(profile.weight) || 70;
-    const height = Number(profile.height) || 170;
-    const age = Number(profile.age) || 30;
-    const activity = Number(profile.activity) || 1.375;
-    const bmr = 10 * weight + 6.25 * height - 5 * age + (profile.sex === 'femenino' ? -161 : 5);
-    const goalAdjust = profile.goal === 'ganancia' ? 250 : profile.goal === 'perdida' ? -400 : 0;
-    const kcal = Math.max(1200, Math.round((bmr * activity + goalAdjust) / 10) * 10);
-    const proteinPerKg = profile.goal === 'ganancia' ? 1.8 : profile.goal === 'perdida' ? 2 : 1.6;
-    const p = Math.round(weight * proteinPerKg);
-    const g = Math.round((kcal * 0.25) / 9);
-    const c = Math.max(0, Math.round((kcal - p * 4 - g * 9) / 4));
-    return { kcal, p, c, g };
   }
 
   function realState(profile) {
     const today = keyOf(new Date());
     const goal = profile.goal || 'mantenimiento';
-    const startWeight = Number(profile.weight) || 70;
-    const targetWeight = Number(profile.targetWeight) || startWeight;
-    const targets = calculateTargets(profile);
-    const goalLabels = { ganancia: '💪 Ganancia Muscular', perdida: '🔥 Pérdida de Grasa', mantenimiento: '⚖️ Mantenimiento' };
+    const startWeight = Math.max(30, Number(profile.weight) || 70);
+    const defaultTarget = goal === 'perdida'
+      ? Math.max(40, Math.round((startWeight - 5) * 10) / 10)
+      : goal === 'ganancia'
+        ? Math.round((startWeight + 4) * 10) / 10
+        : startWeight;
+    const targetWeight = Number(profile.targetWeight) || defaultTarget;
+    const weeklyRate = goal === 'mantenimiento' || goal === 'recomposicion'
+      ? 0.25
+      : Math.max(0.25, Math.min(0.75, Number(profile.weeklyRate) || 0.5));
+    const targets = calculateTargets({ ...profile, weeklyRate });
+    const goalLabels = {
+      ganancia: 'Ganancia Muscular',
+      perdida: 'Pérdida de Grasa',
+      recomposicion: 'Recomposición Corporal',
+      mantenimiento: 'Salud y Mantenimiento'
+    };
+    const goalEmojis = { ganancia: '💪', perdida: '🔥', recomposicion: '⚡', mantenimiento: '⚖️' };
     return {
-      version: 2,
+      version: 3,
       syncCode: null,
       updatedAt: 0,
       profile: {
         onboarded: true,
         demo: false,
-        name: String(profile.name || 'T').trim().slice(0, 20),
-        goal: goalLabels[goal],
-        emoji: goal === 'ganancia' ? '💪' : goal === 'perdida' ? '🔥' : '⚖️',
+        name: String(profile.name || 'Tú').trim().slice(0, 20),
+        goal: goalLabels[goal] || 'Salud y Mantenimiento',
+        goalType: goal,
+        emoji: goalEmojis[goal] || '⚖️',
         startWeight,
         targetWeight,
-        weeklyRate: goal === 'mantenimiento' ? 0.1 : 0.5,
-        waterGoal: 8,
+        weeklyRate,
+        waterGoal: targets.waterGoal,
+        stepsGoal: Math.max(3000, Number(profile.stepsGoal) || 8000),
+        trainDays: Math.max(1, Math.min(7, Number(profile.trainDays) || 3)),
         reminders: false,
         reminderTime: '09:00',
-        targets,
+        targets: { kcal: targets.kcal, p: targets.p, c: targets.c, g: targets.g, fiber: targets.fiber },
         age: Number(profile.age) || 30,
         height: Number(profile.height) || 170,
         sex: profile.sex || 'masculino',
@@ -202,32 +265,32 @@
       },
       days: {},
       weights: [{ date: today, kg: startWeight }],
+      workouts: [],
+      customRoutines: [],
+      activeWorkout: null,
       photos: [],
       customFoods: [],
+      cachedFoods: [],
       favorites: [],
       recentFoods: [],
       posts: [],
       metrics: [],
       social: { likes: {}, comments: {}, joined: {} },
       chat: [],
-      bannerDismissed: false
+      bannerDismissed: false,
+      lastCheckInAt: 0
     };
   }
 
-  const UNIT_OVERRIDES = {
-    huevo: [{ label: 'unidad', grams: 50 }],
-    platano: [{ label: 'unidad', grams: 120 }],
-    manzana: [{ label: 'unidad', grams: 180 }],
-    tortilla: [{ label: 'tortilla', grams: 60 }],
-    'pan-palta': [{ label: 'porción', grams: 100 }],
-    'queso': [{ label: 'porción', grams: 30 }],
-    'aceite': [{ label: 'cucharada', grams: 10 }]
-  };
-
   function unitsFor(food) {
+    if (food && Array.isArray(food.units) && food.units.length) {
+      const hasGrams = food.units.some((u) => u.grams === 1);
+      return hasGrams ? food.units : [...food.units, { label: 'gramos', grams: 1 }];
+    }
+    const baseQty = (food && food.qty) || 100;
     return [
+      { label: 'porción', grams: baseQty },
       { label: 'gramos', grams: 1 },
-      ...(UNIT_OVERRIDES[food.id] || [{ label: 'porción', grams: 100 }]),
       { label: 'cucharada', grams: 15 },
       { label: 'taza', grams: 200 }
     ];
