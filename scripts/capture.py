@@ -76,7 +76,7 @@ with sync_playwright() as p:
     # Comprobación: racha semanal e imagen de progreso descargable
     page.locator('.tabbar [data-tab="progreso"]').click()
     assert page.locator(".streak-card").count() == 1, "No aparece la tarjeta de racha"
-    page.locator('[data-action="weight"]').click()
+    page.locator('[data-action="weight"]').first.click()
     page.locator("#weight-input").fill("76.4")
     page.locator('[data-action="save-weight"]').click()
     page.wait_for_timeout(300)
@@ -154,7 +154,7 @@ with sync_playwright() as p:
     assert page.locator(".meal-badge, .food-item").count() >= 1, "La plantilla no se aplicó al plan"
 
     # Comprobación: sincronización con el backend
-    page.locator('[data-action="settings"]').click()
+    page.locator('[data-action="settings"]').first.click()
     page.locator('[data-action="sync"]').click()
     page.locator('[data-action="create-code"]').click()
     code = page.locator("#sync-code").inner_text()
@@ -165,7 +165,7 @@ with sync_playwright() as p:
     assert page.locator(".overlay").count() == 0, "No se pudo vincular el código"
 
     # Comprobación: exportar e importar datos
-    page.locator('[data-action="settings"]').click()
+    page.locator('[data-action="settings"]').first.click()
     with page.expect_download() as download_info:
         page.locator('[data-action="export-data"]').click()
     download = download_info.value
