@@ -46,8 +46,13 @@ with sync_playwright() as p:
     assert page.locator(".ex-card").count() >= 5, "La rutina no cargó sus ejercicios"
     page.locator('[data-action="toggle-set"]').first.click()
     assert page.locator(".set-row.done").count() == 1, "No se pudo completar una serie"
-    page.locator('[data-action="rest-start"][data-sec="90"]').first.click()
-    assert "90" in page.locator("#rest-countdown").inner_text() or "01:30" in page.locator("#rest-countdown").inner_text(), "El temporizador no arrancó"
+    # El descanso arranca automáticamente al completar la serie (90 s por defecto)
+    assert page.locator("#rest-timer-bar.active").count() == 1, "El temporizador de descanso no arrancó"
+    assert "⏱️" in page.locator("#rest-countdown").inner_text(), "La cuenta atrás no se muestra"
+    page.locator('[data-action="rest-adj"][data-sec="15"]').first.click()
+    page.wait_for_timeout(200)
+    page.locator('[data-action="rest-clear"]').first.click()
+    assert page.locator("#rest-timer-bar.active").count() == 0, "No se pudo saltar el descanso"
     page.locator('[data-action="finish-workout"]').click()
     page.wait_for_timeout(400)
     assert page.get_by_text("Entreno guardado").count() >= 1, "El entreno no se guardó"
