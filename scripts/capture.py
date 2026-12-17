@@ -146,6 +146,8 @@ with sync_playwright() as p:
 
     # Comprobación: guía con hábitos y plantillas saludables
     page.locator('.tabbar [data-tab="guia"]').click()
+    page.locator('[data-action="guia-sub"][data-sub="ruta"]').click()
+    page.wait_for_timeout(400)
     assert page.locator(".step-card").count() == 6, "La hoja de ruta no muestra 6 pasos"
     page.locator('[data-action="guia-sub"][data-sub="consejos"]').click()
     page.locator('[data-action="apply-template"]').first.click()
