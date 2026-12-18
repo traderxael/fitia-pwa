@@ -845,3 +845,50 @@ h3 { font-size: 17px; line-height: 1.25; letter-spacing: -0.01em; font-weight: 7
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- Wizard de personalización ---------- */
+.wiz-dots { display: flex; gap: 6px; justify-content: center; margin-bottom: 14px; }
+.wiz-dot { width: 26px; height: 5px; border-radius: 99px; background: var(--surface-3); transition: background 150ms ease; }
+.wiz-dot.done { background: rgba(255, 196, 0, 0.45); }
+.wiz-dot.current { background: var(--accent); }
+.wiz-q { font-size: 12px; font-weight: 700; color: var(--muted); margin: 14px 0 7px; letter-spacing: .01em; }
+.opt-group { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 13px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.opt:hover { background: var(--surface-2); }
+.opt.selected { background: rgba(255, 196, 0, 0.14); border-color: var(--accent); color: var(--accent); }
+.wiz-nav { display: flex; gap: 8px; margin-top: 8px; }
+.wiz-warn {
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 196, 0, 0.3);
+  background: rgba(255, 196, 0, 0.08);
+  color: #e8d9a8;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.diet-note {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(48, 209, 88, 0.08);
+  border: 1px solid rgba(48, 209, 88, 0.2);
+  color: #bfe9c8;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.link-btn { border: 0; background: none; color: var(--accent); font-size: 12.5px; font-weight: 700; text-decoration: underline; padding: 0; }
+.profile-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.profile-chip { font-size: 11px; padding: 4px 10px; border-radius: 99px; background: var(--surface-2); color: #d1d1d6; }

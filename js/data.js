@@ -63,13 +63,18 @@
     const activity = Number(profile.activity) || 1.375;
     const goal = profile.goal || 'mantenimiento';
     const weeklyRate = Math.max(0.1, Math.min(0.9, Number(profile.weeklyRate) || 0.5));
+    const conds = Array.isArray(profile.conditions) ? profile.conditions : [];
+    const safety = profile.safety || (conds.includes('embarazo') ? 'embarazo' : conds.includes('tca') ? 'tca' : null);
 
     const bmr = 10 * weight + 6.25 * height - 5 * age + (sex === 'femenino' ? -161 : 5);
     const tdee = bmr * activity;
     const minKcal = sex === 'femenino' ? 1200 : 1500;
 
     let rawKcal = tdee;
-    if (goal === 'perdida') {
+    if (safety) {
+      // Embarazo/lactancia o historial de TCA: mantenimiento, sin déficit ni superávit agresivo.
+      rawKcal = tdee;
+    } else if (goal === 'perdida') {
       const deficit = Math.min(750, Math.max(250, Math.round((weeklyRate * 7700) / 7)));
       rawKcal = tdee - deficit;
     } else if (goal === 'ganancia') {
@@ -79,14 +84,16 @@
       rawKcal = tdee - 150;
     }
 
-    const clampedToFloor = goal !== 'ganancia' && rawKcal < minKcal;
+    const clampedToFloor = !safety && goal !== 'ganancia' && rawKcal < minKcal;
     const kcal = Math.max(minKcal, Math.round(rawKcal / 10) * 10);
 
     const hM = height / 100;
     const bmi = weight / (hM * hM);
     const refWeight = bmi > 30 ? Math.min(weight, Math.round(25 * hM * hM * 1.1)) : weight;
 
-    const proteinPerKg = goal === 'recomposicion' ? 2.0 : goal === 'perdida' ? 1.9 : goal === 'ganancia' ? 1.8 : 1.6;
+    let proteinPerKg = goal === 'recomposicion' ? 2.0 : goal === 'perdida' ? 1.9 : goal === 'ganancia' ? 1.8 : 1.6;
+    if (age >= 60) proteinPerKg = Math.max(proteinPerKg, 1.8);
+    if (safety) proteinPerKg = Math.max(proteinPerKg, 1.8);
     const p = Math.round(refWeight * proteinPerKg);
     const minFat = Math.round(refWeight * 0.65);
     const targetFat = Math.max(minFat, Math.round((kcal * 0.26) / 9));
@@ -96,7 +103,7 @@
     const fiber = Math.max(25, Math.round((kcal / 1000) * 14));
     const waterGoal = Math.max(6, Math.min(14, Math.round((weight * 0.035) / 0.25)));
 
-    return { kcal, p, c, g, fiber, waterGoal, bmr: Math.round(bmr), tdee: Math.round(tdee), clampedToFloor };
+    return { kcal, p, c, g, fiber, waterGoal, bmr: Math.round(bmr), tdee: Math.round(tdee), clampedToFloor, safety };
   }
 
   function seededState() {
@@ -126,6 +133,23 @@
         waterGoal: 9,
         reminders: false,
         reminderTime: '09:00',
+        experience: 'principiante',
+        place: 'casa',
+        equipment: 'mancuernas',
+        sessionMin: 30,
+        injuries: ['ninguna'],
+        sleepHours: '7a9',
+        stress: 'medio',
+        sedentary: false,
+        diet: 'ninguna',
+        allergies: '',
+        conditions: ['ninguna'],
+        waist: 84,
+        hip: 98,
+        mealsPerDay: 5,
+        favoriteFoodIds: ['huevo', 'pollo', 'avena'],
+        recommendedRoutineId: null,
+        safety: null,
         targets: { kcal: 1950, p: 148, c: 198, g: 63, fiber: 27 }
       },
       days: {
@@ -219,7 +243,9 @@
 
   function realState(profile) {
     const today = keyOf(new Date());
-    const goal = profile.goal || 'mantenimiento';
+    const conds = Array.isArray(profile.conditions) ? profile.conditions : ['ninguna'];
+    const safety = conds.includes('embarazo') ? 'embarazo' : conds.includes('tca') ? 'tca' : null;
+    const goal = safety ? 'mantenimiento' : (profile.goal || 'mantenimiento');
     const startWeight = Math.max(30, Number(profile.weight) || 70);
     const defaultTarget = goal === 'perdida'
       ? Math.max(40, Math.round((startWeight - 5) * 10) / 10)
@@ -227,10 +253,10 @@
         ? Math.round((startWeight + 4) * 10) / 10
         : startWeight;
     const targetWeight = Number(profile.targetWeight) || defaultTarget;
-    const weeklyRate = goal === 'mantenimiento' || goal === 'recomposicion'
+    const weeklyRate = safety || goal === 'mantenimiento' || goal === 'recomposicion'
       ? 0.25
       : Math.max(0.25, Math.min(0.75, Number(profile.weeklyRate) || 0.5));
-    const targets = calculateTargets({ ...profile, weeklyRate });
+    const targets = calculateTargets({ ...profile, goal, weeklyRate, conditions: conds, safety });
     const goalLabels = {
       ganancia: 'Ganancia Muscular',
       perdida: 'Pérdida de Grasa',
@@ -261,7 +287,24 @@
         age: Number(profile.age) || 30,
         height: Number(profile.height) || 170,
         sex: profile.sex || 'masculino',
-        activity: Number(profile.activity) || 1.375
+        activity: Number(profile.activity) || 1.375,
+        experience: profile.experience || 'principiante',
+        place: profile.place || 'casa',
+        equipment: profile.equipment || 'ninguno',
+        sessionMin: Math.max(15, Math.min(120, Number(profile.sessionMin) || 30)),
+        injuries: Array.isArray(profile.injuries) && profile.injuries.length ? profile.injuries : ['ninguna'],
+        sleepHours: profile.sleepHours || '7a9',
+        stress: profile.stress || 'medio',
+        sedentary: !!profile.sedentary,
+        diet: profile.diet || 'ninguna',
+        allergies: String(profile.allergies || '').trim().slice(0, 80),
+        conditions: conds.length ? conds : ['ninguna'],
+        waist: profile.waist ? Math.max(30, Math.min(250, Number(profile.waist))) : null,
+        hip: profile.hip ? Math.max(30, Math.min(250, Number(profile.hip))) : null,
+        mealsPerDay: Math.min(5, Math.max(3, Number(profile.mealsPerDay) || 4)),
+        favoriteFoodIds: Array.isArray(profile.favoriteFoodIds) ? profile.favoriteFoodIds : [],
+        recommendedRoutineId: null,
+        safety
       },
       days: {},
       weights: [{ date: today, kg: startWeight }],

@@ -1,4 +1,4 @@
-const CACHE = 'nutriplan-v4';
+const CACHE = 'nutriplan-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   './js/foods.js',
   './js/exercises.js',
   './js/guides.js',
+  './js/personal.js',
   './js/data.js',
   './js/store.js',
   './js/ui.js',

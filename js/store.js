@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
 
-  const { FOODS, keyOf, addDays, startOfWeek, seededState } = global.APP_DATA;
+  const { FOODS, MEALS, keyOf, addDays, startOfWeek, seededState } = global.APP_DATA;
   const { EXERCISES, CARDIO_ACTIVITIES, ROUTINES } = global.APP_EXERCISES || { EXERCISES: [], CARDIO_ACTIVITIES: [], ROUTINES: [] };
   const STORAGE_KEY = 'nutriplan.state.v1';
   const MEDIA_DB = 'nutriplan-media';
@@ -392,6 +392,21 @@
       const key = keyOf(date);
       return { key, label, num: date.getDate(), today: key === keyOf(new Date()), logged: hasLogs(key) };
     });
+  }
+
+  function mealsForPlan(dayKey) {
+    const n = Math.min(5, Math.max(3, Number(state.profile.mealsPerDay) || 5));
+    const order = {
+      3: ['desayuno', 'almuerzo', 'cena'],
+      4: ['desayuno', 'almuerzo', 'snack1', 'cena'],
+      5: ['desayuno', 'almuerzo', 'cena', 'snack1', 'snack2']
+    }[n];
+    const ids = order.slice();
+    const day = state.days[dayKey] || {};
+    ['desayuno', 'almuerzo', 'cena', 'snack1', 'snack2'].forEach((meal) => {
+      if (!ids.includes(meal) && day.meals && (day.meals[meal] || []).length) ids.push(meal);
+    });
+    return MEALS.filter((m) => ids.includes(m.id)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
   }
 
   function hasLogs(key) {
@@ -1018,7 +1033,7 @@
     get state() { return state; },
     initMedia, resolveMedia, save, hydrate, setSyncCode, useCode, replaceState, subscribe,
     emptyDay, getDay, foodById, cacheExternalFood, itemNutrition, addCustomFood,
-    totalsFor, exerciseBurnFor, scoreFor, scoreBreakdown, weekDays, projection, emaWeights,
+    totalsFor, exerciseBurnFor, scoreFor, scoreBreakdown, weekDays, mealsForPlan, projection, emaWeights,
     adaptiveCheckIn, applyAdaptiveTargets, streak, weeklySummary,
     addFood, updateFoodGrams, copyMealFromYesterday, applyMealTemplate, toggleFavorite, removeFood,
     setWater, setSteps, addSteps, setSleep, toggleHabit, habitStatus, finishDay,

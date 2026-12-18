@@ -28,7 +28,10 @@ PWA saludable de **nutrición, entrenamiento y control de peso** — inspirada e
 - Fotos de progreso (IndexedDB, sin reventar localStorage), métricas corporales, gráficas de 14 días e imagen para compartir.
 
 ### 🧭 Guía (mi ruta + consejos + comunidad)
-- Perfil metabólico real (BMR, TDEE, IMC, agua recomendada) y **hoja de ruta de 6 pasos** personalizada según tu objetivo (perdida/ganancia/recomposición/mantenimiento).
+- **Cuestionario de personalización de 5 pasos** al empezar (y rehacerlo desde Ajustes → *Recalcular*): pregunta por tu cuerpo (sexo, edad, altura, peso, cintura y cadera opcionales), objetivo, experiencia, lugar y equipo, días y minutos por sesión, lesiones, sueño, estrés, sedentarismo, pasos, comidas al día, dieta, alergias, alimentos favoritos y condiciones de salud.
+- Con esas respuestas la app **adapta de verdad**: calcula calorías/macros, arma una **rutina personalizada** (sin ejercicios que carguen tus lesiones, según tu equipo y tiempo), **filtra los alimentos por tu dieta** (vegano, vegetariano, sin gluten, sin lactosa), muestra solo tus comidas al día, pone en favoritos lo que te gusta y **añade pasos extra a tu hoja de ruta** (sueño, sedentarismo, hipertensión, diabetes, tiroides, embarazo, TCA, lesiones, dieta…).
+- Con embarazo/lactancia o historial de TCA el plan pasa a **mantenimiento** sin déficit, con avisos de seguridad.
+- Perfil metabólico real (BMR, TDEE, IMC, cintura/altura, grasa corporal estimada) y **hoja de ruta de 6 pasos + pasos personalizados**.
 - **Checklist de hábitos saludables** de hoy: agua, pasos, 5 frutas/verduras, fibra ≥25 g, entreno, sueño 7–9 h.
 - Guías prácticas: Método del Plato Saludable 50/25/25, protocolo anti-estancamiento, saciedad en déficit, sobrecarga progresiva y **señales de alerta médica**.
 - Comunidad con historias, publicaciones propias con foto, likes, comentarios, seguir y buscar.
@@ -81,7 +84,8 @@ js/api.js             Cliente de API con degradado local
 js/foods.js           78 alimentos + Open Food Facts (búsqueda y código de barras)
 js/exercises.js       28 ejercicios, rutinas, cardio METs, wger
 js/guides.js          Perfil metabólico, hoja de ruta, hábitos y consejos
-js/data.js            Cálculo de metas (Mifflin-St Jeor), estados iniciales
+js/personal.js        Preguntas → rutina personalizada, ejercicios por lesión, pasos extra
+js/data.js            Cálculo de metas (Mifflin-St Jeor + seguridad), estados iniciales
 js/store.js           Estado, IndexedDB media, entreno, score, coach adaptativo
 js/ui.js              Render de pantallas y modales
 js/app.js             Eventos, cámara/barras, PWA install, offline, recordatorios

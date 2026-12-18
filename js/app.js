@@ -166,10 +166,15 @@
       c: Math.max(0, t.c - totals.c),
       g: Math.max(0, t.g - totals.g)
     };
+    const diet = Store.state.profile.diet || 'ninguna';
+    const vegano = diet === 'vegano';
+    const veg = vegano || diet === 'vegetariano';
+    const proteinId = vegano ? 'tofu' : diet === 'vegetariano' ? 'huevo' : 'pollo';
+    const proteinLabel = { tofu: 'tofu firme', huevo: 'huevo entero', pollo: 'pollo a la plancha' }[proteinId];
 
     if (p.includes('entren') || p.includes('rutina') || p.includes('ejercic') || p.includes('músculo') || p.includes('musculo')) {
       const fitness = Store.weeklyFitnessSummary();
-      const rtId = proj.goalType === 'ganancia' ? 'rt-gym-fullbody' : 'rt-casa-fullbody';
+      const rtId = Store.state.profile.recommendedRoutineId || (proj.goalType === 'ganancia' ? 'rt-gym-fullbody' : 'rt-casa-fullbody');
       return {
         text: `Esta semana llevas ${fitness.strengthSessions} sesiones de fuerza y ${fitness.activeMinutes}/${fitness.whoGoalMin} min activos. Te sugiero iniciar hoy una rutina Full Body con sobrecarga progresiva y sumar ${Store.state.profile.stepsGoal || 8000} pasos.`,
         suggestion: { label: 'Iniciar rutina recomendada ahora', action: 'workout', routineId: rtId, items: [] }
@@ -196,29 +201,41 @@
     if (p.includes('desayuno')) {
       const items = day.meals.desayuno;
       const names = items.map((i) => Store.foodById(i.id)?.name).filter(Boolean).join(' y ');
+      const bfItems = vegano
+        ? [{ id: 'avena', grams: 50 }, { id: 'bebida-almendra', grams: 250 }, { id: 'platano', grams: 120 }, { id: 'chia', grams: 12 }]
+        : [{ id: 'avena', grams: 50 }, { id: 'leche-descremada', grams: 200 }, { id: 'huevo', grams: 100 }];
+      const bfText = vegano
+        ? 'avena (50 g) con bebida de almendra (250 g), plátano (120 g) y chía (12 g)'
+        : 'avena (50 g), leche descremada (200 g) y huevo entero (100 g) (~410 kcal y 23 g proteína)';
       return {
         text: names
-          ? `Tu desayuno de hoy lleva ${names}. Para variar con buena proteína y fibra: avena (50 g), leche descremada (200 g) y huevo entero (100 g) (~410 kcal y 23 g proteína).`
-          : 'Todavía no registraste desayuno. Prueba avena (50 g), leche (200 g) y huevo entero (100 g) para empezar saciado.',
-        suggestion: { label: 'Reemplazar mi desayuno', action: 'replace', meal: 'desayuno', items: [{ id: 'avena', grams: 50 }, { id: 'leche-descremada', grams: 200 }, { id: 'huevo', grams: 100 }] }
+          ? `Tu desayuno de hoy lleva ${names}. Para variar con buena proteína y fibra: ${bfText}.`
+          : `Todavía no registraste desayuno. Prueba ${bfText} para empezar saciado.`,
+        suggestion: { label: vegano ? 'Reemplazar mi desayuno (vegano)' : 'Reemplazar mi desayuno', action: 'replace', meal: 'desayuno', items: bfItems }
       };
     }
 
     if (p.includes('falta') || p.includes('restant') || p.includes('qued')) {
       if (remaining.kcal === 0) return { text: 'Ya cubriste tus calorías de hoy. Si tienes hambre real, elige algo ligero y rico en proteína o fibra (ej. pepino, manzana o yogur natural).' };
+      const plateItems = [{ id: proteinId, grams: 150 }, { id: 'arroz-integral', grams: 150 }, { id: 'brocoli', grams: 150 }];
       return {
-        text: `Te faltan ${UI.fmt(remaining.kcal)} kcal, ${remaining.p} g de proteína, ${remaining.c} g de carbs y ${remaining.g} g de grasas. Esta combinación equilibra tus macros de forma saludable.`,
+        text: `Te faltan ${UI.fmt(remaining.kcal)} kcal, ${remaining.p} g de proteína, ${remaining.c} g de carbs y ${remaining.g} g de grasas. Esta combinación (${proteinLabel} + arroz integral + brócoli) equilibra tus macros de forma saludable y respeta tu dieta${veg ? ' ' + diet : ''}.`,
         suggestion: {
-          label: 'Completar con almuerzo/cena balanceada', meal: 'snack1',
-          items: [{ id: 'pollo', grams: 150 }, { id: 'arroz-integral', grams: 150 }, { id: 'brocoli', grams: 150 }]
+          label: `Completar con ${proteinLabel} + arroz + brócoli`, meal: 'snack1',
+          items: plateItems
         }
       };
     }
 
     if (p.includes('cena') || p.includes('cenar')) {
+      const dinnerItems = veg
+        ? [{ id: 'tofu', grams: 150 }, { id: 'ensalada', grams: 250 }, { id: 'palta', grams: 50 }]
+        : [{ id: 'salmon', grams: 150 }, { id: 'ensalada', grams: 250 }, { id: 'palta', grams: 50 }];
       return {
-        text: 'Cena ligera y rica en omega-3 y fibra: salmón a la plancha (150 g) con ensalada grande (250 g) y palta (50 g). Te ayuda a dormir mejor y cubrir proteínas.',
-        suggestion: { label: 'Agregar cena sugerida', action: 'add', meal: 'cena', items: [{ id: 'salmon', grams: 150 }, { id: 'ensalada', grams: 250 }, { id: 'palta', grams: 50 }] }
+        text: veg
+          ? 'Cena ligera y rica en proteína vegetal y fibra: tofu firme salteado (150 g) con ensalada grande (250 g) y palta (50 g). Te ayuda a dormir mejor y cubrir proteínas.'
+          : 'Cena ligera y rica en omega-3 y fibra: salmón a la plancha (150 g) con ensalada grande (250 g) y palta (50 g). Te ayuda a dormir mejor y cubrir proteínas.',
+        suggestion: { label: veg ? 'Agregar cena vegana sugerida' : 'Agregar cena sugerida', action: 'add', meal: 'cena', items: dinnerItems }
       };
     }
 
@@ -305,7 +322,152 @@
     }, target - now);
   }
 
+  /* ---------------- Wizard de personalización ---------------- */
+  function profileToWizard(p) {
+    const activityToSteps = { 1.2: 'menos5', 1.375: '5a8', 1.55: '8a11', 1.725: 'mas11' };
+    return {
+      name: p.name === 'Tú' ? '' : (p.name || ''),
+      sex: p.sex || 'masculino',
+      age: String(p.age || 30),
+      height: String(p.height || 170),
+      weight: String(Store.projection().current || p.startWeight || 70),
+      waist: p.waist ? String(p.waist) : '',
+      hip: p.hip ? String(p.hip) : '',
+      goal: p.goalType || 'perdida',
+      targetWeight: String(p.targetWeight || ''),
+      rate: String(p.weeklyRate || 0.5),
+      experience: p.experience || 'principiante',
+      place: p.place || 'casa',
+      equipment: p.equipment || 'ninguno',
+      trainDays: String(p.trainDays || 3),
+      sessionMin: String(p.sessionMin || 30),
+      injuries: p.injuries || ['ninguna'],
+      sleepHours: p.sleepHours || '7a9',
+      stress: p.stress || 'medio',
+      sedentary: p.sedentary ? 'si' : 'no',
+      stepsLevel: activityToSteps[Number(p.activity)] || '5a8',
+      mealsPerDay: String(p.mealsPerDay || 4),
+      diet: p.diet || 'ninguna',
+      allergies: p.allergies || '',
+      favoriteFoodIds: p.favoriteFoodIds || [],
+      conditions: p.conditions || ['ninguna']
+    };
+  }
+
+  function startWizard(isReconfig) {
+    wizard = { step: 0, isReconfig: !!isReconfig, data: isReconfig ? profileToWizard(Store.state.profile) : {} };
+    renderWizard();
+  }
+
+  function renderWizard() {
+    openModal(UI.onboardingStep(wizard.data, wizard.step, wizard.isReconfig));
+    const sheet = document.querySelector('.wiz-sheet');
+    if (sheet) sheet.scrollTop = 0;
+  }
+
+  function collectWizard() {
+    const d = wizard.data;
+    const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : undefined; };
+    const put = (key, id) => { const v = val(id); if (v !== undefined) d[key] = v; };
+    put('name', 'on-name'); put('age', 'on-age'); put('height', 'on-height'); put('weight', 'on-weight');
+    put('waist', 'on-waist'); put('hip', 'on-hip'); put('targetWeight', 'on-target-weight'); put('rate', 'on-rate');
+    put('trainDays', 'on-train-days'); put('sessionMin', 'on-session-min'); put('allergies', 'on-allergies');
+    document.querySelectorAll('#modal-root .opt-group').forEach((grp) => {
+      const key = grp.dataset.group;
+      const sel = Array.from(grp.querySelectorAll('.opt.selected')).map((o) => o.dataset.value);
+      if (grp.dataset.multi === '1') d[key] = sel.length ? sel : ((key === 'injuries' || key === 'conditions') ? ['ninguna'] : []);
+      else if (sel.length) d[key] = sel[0];
+    });
+    return d;
+  }
+
+  function validateWizardStep() {
+    const d = wizard.data;
+    if (wizard.step === 0) {
+      const w = Number(d.weight);
+      const h = Number(d.height);
+      const a = Number(d.age);
+      if (!(w >= 30 && w <= 300)) { toast('Ingresa un peso válido (30–300 kg)'); return false; }
+      if (!(h >= 120 && h <= 230)) { toast('Ingresa una altura válida (120–230 cm)'); return false; }
+      if (!(a >= 14 && a <= 100)) { toast('Ingresa una edad válida (14–100)'); return false; }
+    }
+    if (wizard.step === 1 && d.targetWeight) {
+      const tw = Number(d.targetWeight);
+      if (!(tw >= 30 && tw <= 300)) { toast('El peso objetivo debe estar entre 30 y 300 kg'); return false; }
+      if (d.goal === 'perdida' && tw >= Number(d.weight)) { toast('Para perder grasa, el peso objetivo debe ser menor al actual'); return false; }
+      if (d.goal === 'ganancia' && tw <= Number(d.weight)) { toast('Para ganar músculo, el peso objetivo debe ser mayor al actual'); return false; }
+    }
+    return true;
+  }
+
+  const WIZ_STEPS_ACTIVITY = { menos5: 1.2, '5a8': 1.375, '8a11': 1.55, mas11: 1.725 };
+  const WIZ_STEPS_GOAL = { menos5: 6000, '5a8': 8000, '8a11': 10000, mas11: 10000 };
+
+  function finishWizard() {
+    const d = collectWizard();
+    const num = (v, def) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : def; };
+    const weight = num(d.weight, 70);
+    const goal = d.goal || 'perdida';
+    let targetWeight = num(d.targetWeight, 0);
+    if (!targetWeight) {
+      targetWeight = goal === 'perdida' ? Math.max(40, Math.round((weight - 5) * 10) / 10) : goal === 'ganancia' ? Math.round((weight + 4) * 10) / 10 : weight;
+    }
+    const conds = (Array.isArray(d.conditions) && d.conditions.length) ? d.conditions.filter(Boolean) : ['ninguna'];
+    const fresh = window.APP_DATA.realState({
+      name: d.name || 'Tú',
+      sex: d.sex || 'masculino',
+      age: num(d.age, 30),
+      height: num(d.height, 170),
+      weight,
+      targetWeight,
+      goal,
+      weeklyRate: num(d.rate, 0.5),
+      stepsGoal: WIZ_STEPS_GOAL[d.stepsLevel] || 8000,
+      activity: WIZ_STEPS_ACTIVITY[d.stepsLevel] || 1.375,
+      trainDays: num(d.trainDays, 3),
+      experience: d.experience || 'principiante',
+      place: d.place || 'casa',
+      equipment: d.equipment || 'ninguno',
+      sessionMin: num(d.sessionMin, 30),
+      injuries: Array.isArray(d.injuries) && d.injuries.length ? d.injuries : ['ninguna'],
+      sleepHours: d.sleepHours || '7a9',
+      stress: d.stress || 'medio',
+      sedentary: d.sedentary === 'si',
+      diet: d.diet || 'ninguna',
+      allergies: d.allergies || '',
+      conditions: conds,
+      waist: d.waist ? Number(d.waist) : null,
+      hip: d.hip ? Number(d.hip) : null,
+      mealsPerDay: num(d.mealsPerDay, 4),
+      favoriteFoodIds: Array.isArray(d.favoriteFoodIds) ? d.favoriteFoodIds : []
+    });
+    const wasReconfig = wizard.isReconfig;
+    if (wasReconfig) {
+      // Conserva el historial: solo actualiza el perfil.
+      Store.state.profile = { ...Store.state.profile, ...fresh.profile, onboarded: true, demo: false };
+      Store.addWeight(weight);
+    } else {
+      Store.replaceState(fresh);
+    }
+    const rt = window.APP_PERSONAL.buildRoutine(Store.state.profile);
+    if (rt && rt.exercises.length >= 3) {
+      Store.state.customRoutines = [rt, ...(Store.state.customRoutines || []).filter((r) => r.id !== 'rt-personal')];
+      Store.state.profile.recommendedRoutineId = rt.id;
+    }
+    (fresh.profile.favoriteFoodIds || []).forEach((id) => { if (!Store.state.favorites.includes(id)) Store.state.favorites.push(id); });
+    Store.save();
+    wizard = null;
+    closeModal();
+    tab = 'plan';
+    location.hash = 'plan';
+    render();
+    const t = Store.state.profile.targets;
+    toast(`✨ Plan personalizado: ${UI.fmt(t.kcal)} kcal · ${t.p} g proteína · rutina de ${rt ? rt.exercises.length : 0} ejercicios`);
+  }
+
   let activeFoodCategory = 'Todos';
+  let showAllFoods = false;
+  let wizard = null;
 
   function filterFoods(query) {
     const q = (query || '').toLowerCase();
@@ -583,11 +745,17 @@
         break;
       case 'quick-add':
         activeFoodCategory = 'Todos';
-        openModal(UI.addFood('desayuno'));
+        showAllFoods = false;
+        openModal(UI.addFood('desayuno', showAllFoods));
         break;
       case 'add-food':
         activeFoodCategory = 'Todos';
-        openModal(UI.addFood(el.dataset.meal));
+        showAllFoods = false;
+        openModal(UI.addFood(el.dataset.meal, showAllFoods));
+        break;
+      case 'diet-toggle':
+        showAllFoods = !showAllFoods;
+        openModal(UI.addFood(el.dataset.meal, showAllFoods));
         break;
       case 'filter-food-cat':
         activeFoodCategory = el.dataset.cat || 'Todos';
@@ -856,30 +1024,60 @@
         const demo = window.APP_DATA.seededState();
         demo.profile.onboarded = true;
         Store.replaceState(demo);
+        wizard = null;
         closeModal();
+        tab = 'plan';
+        location.hash = 'plan';
+        render();
         toast('Modo demo activado. Ya puedes registrar todo.');
         break;
       }
-      case 'onboard-real': {
-        const profile = collectOnboardingProfile();
-        Store.replaceState(window.APP_DATA.realState(profile));
-        closeModal();
-        toast('¡Tu plan saludable está listo!');
-        break;
-      }
       case 'recalc-profile':
-        openModal(UI.onboarding(true));
+        startWizard(true);
         break;
-      case 'save-recalc': {
-        const profile = collectOnboardingProfile();
-        const fresh = window.APP_DATA.realState(profile);
-        Store.state.profile = { ...Store.state.profile, ...fresh.profile, onboarded: true, demo: false };
-        Store.addWeight(profile.weight);
-        Store.save();
-        closeModal();
-        toast('Metas recalculadas con tu perfil');
+      case 'wiz-opt': {
+        const group = el.closest('.opt-group');
+        if (!group) break;
+        const multi = group.dataset.multi === '1';
+        const value = el.dataset.value;
+        if (multi) {
+          if (value === 'ninguna') {
+            group.querySelectorAll('.opt').forEach((o) => o.classList.remove('selected'));
+            el.classList.add('selected');
+          } else {
+            const none = group.querySelector('.opt[data-value="ninguna"]');
+            if (none) none.classList.remove('selected');
+            el.classList.toggle('selected');
+            if (!group.querySelector('.opt.selected') && none) none.classList.add('selected');
+          }
+        } else {
+          group.querySelectorAll('.opt').forEach((o) => o.classList.remove('selected'));
+          el.classList.add('selected');
+        }
         break;
       }
+      case 'wizard-next': {
+        collectWizard();
+        if (!validateWizardStep()) break;
+        if (wizard.step === 0 && !wizard.data.targetWeight) {
+          const w = Number(wizard.data.weight) || 70;
+          const g = wizard.data.goal || 'perdida';
+          wizard.data.targetWeight = String(g === 'perdida' ? Math.max(40, Math.round((w - 5) * 10) / 10) : g === 'ganancia' ? Math.round((w + 4) * 10) / 10 : w);
+        }
+        wizard.step = Math.min(4, wizard.step + 1);
+        renderWizard();
+        break;
+      }
+      case 'wizard-prev':
+        collectWizard();
+        wizard.step = Math.max(0, wizard.step - 1);
+        renderWizard();
+        break;
+      case 'wizard-finish':
+        collectWizard();
+        if (!validateWizardStep()) break;
+        finishWizard();
+        break;
       case 'new-post':
         pendingPostPhoto = null;
         openModal(UI.newPost());
@@ -1229,7 +1427,7 @@
       render();
       toast('Datos actualizados desde la nube');
     }
-    if (!Store.state.profile.onboarded) openModal(UI.onboarding(false));
+    if (!Store.state.profile.onboarded) startWizard(false);
   });
 
   if (globalThis.Api && Api.enabled) {

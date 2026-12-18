@@ -138,6 +138,10 @@
       ]
     };
 
+    const personal = global.APP_PERSONAL && global.APP_PERSONAL.personalSteps ? global.APP_PERSONAL.personalSteps(profile) : [];
+    const baseSteps = goalSteps[goalType] || goalSteps.mantenimiento;
+    const whtr = profile.waist && height ? Math.round((profile.waist / height) * 100) / 100 : null;
+
     return {
       bmr,
       tdee,
@@ -147,7 +151,8 @@
       waterLiters,
       stepsGoal,
       trainDays,
-      steps: goalSteps[goalType] || goalSteps.mantenimiento
+      whtr,
+      steps: [...baseSteps, ...personal]
     };
   }
 

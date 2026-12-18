@@ -148,7 +148,7 @@ with sync_playwright() as p:
     page.locator('.tabbar [data-tab="guia"]').click()
     page.locator('[data-action="guia-sub"][data-sub="ruta"]').click()
     page.wait_for_timeout(400)
-    assert page.locator(".step-card").count() == 6, "La hoja de ruta no muestra 6 pasos"
+    assert page.locator(".step-card").count() >= 6, "La hoja de ruta no muestra los pasos"
     page.locator('[data-action="guia-sub"][data-sub="consejos"]').click()
     page.locator('[data-action="apply-template"]').first.click()
     page.wait_for_timeout(300)
@@ -175,6 +175,19 @@ with sync_playwright() as p:
     page.locator("#import-input").set_input_files(str(download.path()))
     page.wait_for_timeout(300)
     assert page.locator(".overlay").count() == 0, "La importación no cerró el diálogo"
+
+    # Comprobación: cuestionario de personalización (preguntas por pasos)
+    page.locator('.tabbar [data-tab="plan"]').click()
+    page.locator('[data-action="settings"]').first.click()
+    page.locator('[data-action="recalc-profile"]').click()
+    page.wait_for_selector(".wiz-dots")
+    assert page.locator(".opt-group").count() >= 1, "El cuestionario no muestra preguntas"
+    assert page.locator(".wiz-dot").count() == 5, "El cuestionario no tiene 5 pasos"
+    page.locator('[data-action="wizard-next"]').click()
+    page.wait_for_timeout(300)
+    assert "PASO 2 DE 5" in page.locator(".wiz-sheet").inner_text(), "El cuestionario no avanzó al paso 2"
+    page.locator('.wiz-sheet [data-action="close-modal"]').click()
+    page.wait_for_timeout(200)
 
     # Vista completa de la pantalla Plan (sin la barra fija para que no tape el contenido)
     page.locator('.tabbar [data-tab="plan"]').click()

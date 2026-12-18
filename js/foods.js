@@ -145,6 +145,31 @@
         { id: 'arandanos', grams: 75 },
         { id: 'almendras', grams: 15 }
       ]
+    },
+    {
+      id: 'tpl-desayuno-vegano',
+      name: 'Desayuno vegano: Avena con bebida de almendra, plátano y chía',
+      meal: 'desayuno',
+      desc: 'Vegetariano y vegano. Fibra soluble + omega-3 vegetal para empezar con energía.',
+      items: [
+        { id: 'avena', grams: 50 },
+        { id: 'bebida-almendra', grams: 250 },
+        { id: 'platano', grams: 120 },
+        { id: 'chia', grams: 12 }
+      ]
+    },
+    {
+      id: 'tpl-almuerzo-vegano',
+      name: 'Almuerzo vegano: Garbanzos con quinoa, brócoli y palta',
+      meal: 'almuerzo',
+      desc: 'Vegetariano y vegano. Proteína vegetal completa, fibra alta y grasas saludables.',
+      items: [
+        { id: 'garbanzos', grams: 150 },
+        { id: 'quinoa', grams: 160 },
+        { id: 'brocoli', grams: 160 },
+        { id: 'ensalada', grams: 150 },
+        { id: 'palta', grams: 50 }
+      ]
     }
   ];
 
@@ -238,10 +263,50 @@
     }
   }
 
+  /* Etiquetas de exclusión dietética por alimento (solo los que excluyen algo). */
+  const FOOD_TAGS = {
+    'huevo': ['egg'], 'clara-huevo': ['egg'],
+    'yogur': ['dairy'], 'yogur-entero': ['dairy'], 'leche-descremada': ['dairy'], 'leche-entera': ['dairy'],
+    'queso': ['dairy'], 'ricotta': ['dairy'], 'whey': ['dairy'], 'cafe-leche': ['dairy'], 'avena-leche': ['dairy'],
+    'yogur-nueces': ['dairy', 'honey'],
+    'pan-integral': ['gluten'], 'pan-palta': ['gluten'], 'pasta-integral': ['gluten'], 'pasta-blanca': ['gluten'],
+    'tortilla': ['gluten'],
+    'empanada-horno': ['gluten', 'meat'], 'pizza-muzza': ['gluten', 'dairy'], 'hamburguesa-casera': ['gluten', 'meat'],
+    'plato-pollo': ['gluten', 'meat'],
+    'pollo': ['meat'], 'muslo-pollo': ['meat'], 'pavo': ['meat'], 'carne-magra': ['meat'], 'lomo-cerdo': ['meat'],
+    'atun': ['fish'], 'salmon': ['fish'], 'merluza': ['fish'], 'sardinas': ['fish'], 'ceviche': ['fish'], 'papas-atun': ['fish']
+  };
+
+  const DIET_RULES = {
+    'vegano': ['meat', 'fish', 'dairy', 'egg', 'honey'],
+    'vegetariano': ['meat', 'fish'],
+    'sin gluten': ['gluten'],
+    'sin lactosa': ['dairy']
+  };
+
+  function dietAllows(food, diet) {
+    if (!diet || diet === 'ninguna') return true;
+    const banned = DIET_RULES[diet];
+    if (!banned) return true;
+    const tags = FOOD_TAGS[(food && food.id) || ''] || [];
+    return !tags.some((t) => banned.includes(t));
+  }
+
+  function templateAllowed(tpl, diet) {
+    if (!diet || diet === 'ninguna') return true;
+    return (tpl && tpl.items ? tpl.items : []).every((item) => {
+      const food = FOODS.find((f) => f.id === item.id);
+      return !food || dietAllows(food, diet);
+    });
+  }
+
   global.APP_FOODS = {
     FOODS,
     FOOD_CATEGORIES,
     HEALTHY_MEAL_TEMPLATES,
+    FOOD_TAGS,
+    dietAllows,
+    templateAllowed,
     searchOpenFoodFacts,
     lookupBarcode
   };
