@@ -496,7 +496,10 @@
       return `<div class="score-day"><span>${d.label}</span><div class="score-pill" title="${score ? score + '/100' : 'Sin datos'}"><i style="width:${score || 0}%"></i></div></div>`;
     }).join('');
 
-    const photos = s.photos.slice(0, 4).map((p) => `<img src="${esc(Store.resolveMedia(p.src))}" alt="Foto de progreso del ${esc(p.date)}">`).join('');
+    const photos = s.photos.slice(0, 4)
+      .map((p) => ({ date: p.date, url: Store.resolveMedia(p.src) }))
+      .filter((p) => p.url)
+      .map((p) => `<img src="${esc(p.url)}" alt="Foto de progreso del ${esc(p.date)}">`).join('');
     const metrics = s.metrics.slice(-3).map((m) => `<div class="mini-row"><span>${esc(m.name)}</span><strong>${esc(m.value)} ${esc(m.unit)}</strong></div>`).join('');
 
     return `
@@ -588,7 +591,7 @@
         <button class="btn btn-ghost btn-sm" type="button" data-action="delete-post" data-post="${post.id}">Eliminar</button>
       </div>
       <p class="post-body">${esc(post.text)}</p>
-      ${post.photo ? `<img src="${esc(Store.resolveMedia(post.photo))}" alt="Foto de la publicación" style="width:100%;border-radius:14px;margin-bottom:12px">` : ''}
+      ${post.photo && Store.resolveMedia(post.photo) ? `<img src="${esc(Store.resolveMedia(post.photo))}" alt="Foto de la publicación" style="width:100%;border-radius:14px;margin-bottom:12px">` : ''}
       <span class="post-tag">#${esc(post.tag)}</span>
     </article>`).join('');
 
@@ -1052,7 +1055,10 @@
   }
 
   function photo() {
-    const photos = Store.state.photos.map((p) => `<div style="position:relative"><img src="${esc(Store.resolveMedia(p.src))}" alt="Foto de progreso" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px">
+    const photos = Store.state.photos
+      .map((p) => ({ ...p, url: Store.resolveMedia(p.src) }))
+      .filter((p) => p.url)
+      .map((p) => `<div style="position:relative"><img src="${esc(p.url)}" alt="Foto de progreso" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px">
       <button class="btn-icon btn-close" type="button" data-action="remove-photo" data-id="${p.id}" aria-label="Eliminar foto">×</button></div>`).join('');
     return shell('Fotos de progreso', 'Guarda una foto cada 2 semanas para ver cambios reales más allá de la báscula.', `
       <label class="btn btn-ghost" style="margin-bottom:16px">📷 Tomar o elegir foto<input id="photo-input" type="file" accept="image/*" hidden></label>

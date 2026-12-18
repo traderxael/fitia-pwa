@@ -58,7 +58,9 @@
 
   function resolveMedia(src) {
     if (!src) return '';
-    return mediaCache[src] || src;
+    const str = String(src);
+    if (str.startsWith('media://')) return mediaCache[str] || '';
+    return str;
   }
 
   let state = load();
