@@ -98,8 +98,49 @@
       metrics: Array.isArray(s.metrics) ? s.metrics : [],
       chat: Array.isArray(s.chat) ? s.chat : [],
       profile,
-      social: { ...seed.social, ...(s.social || {}) }
+      social: { ...seed.social, ...(s.social || {}) },
+      gamification: {
+        badges: (s.gamification && s.gamification.badges) || {},
+        lastLevel: (s.gamification && typeof s.gamification.lastLevel === 'number') ? s.gamification.lastLevel : null
+      }
     };
+  }
+
+  let pendingLevelUp = null;
+
+  function gameCtx() {
+    return { state, getDay, totalsFor, scoreFor, streak };
+  }
+
+  function gameProgress() {
+    const G = global.APP_GAME;
+    if (!G) return null;
+    try { return G.progress(gameCtx()); } catch (error) { return null; }
+  }
+
+  function gameSync() {
+    const G = global.APP_GAME;
+    if (!G) return;
+    if (!state.gamification) state.gamification = { badges: {}, lastLevel: null };
+    const g = state.gamification;
+    const prog = gameProgress();
+    if (!prog) return;
+    const today = keyOf(new Date());
+    Object.keys(prog.unlocked || {}).forEach((id) => { if (!g.badges[id]) g.badges[id] = today; });
+    if (g.lastLevel === null || g.lastLevel === undefined) {
+      g.lastLevel = prog.level; // primera vez: sin celebración
+    } else if (prog.level > g.lastLevel) {
+      pendingLevelUp = { from: g.lastLevel, level: prog.level, title: prog.title };
+      g.lastLevel = prog.level;
+    } else if (prog.level < g.lastLevel) {
+      g.lastLevel = prog.level;
+    }
+  }
+
+  function consumeLevelUp() {
+    const lu = pendingLevelUp;
+    pendingLevelUp = null;
+    return lu;
   }
 
   function offloadInlinePhotos() {
@@ -184,6 +225,7 @@
 
   function save() {
     state.updatedAt = Date.now();
+    gameSync();
     persistLocal();
     listeners.forEach((fn) => fn(state));
     pushRemote();
@@ -1035,6 +1077,7 @@
     emptyDay, getDay, foodById, cacheExternalFood, itemNutrition, addCustomFood,
     totalsFor, exerciseBurnFor, scoreFor, scoreBreakdown, weekDays, mealsForPlan, projection, emaWeights,
     adaptiveCheckIn, applyAdaptiveTargets, streak, weeklySummary,
+    gameProgress, consumeLevelUp,
     addFood, updateFoodGrams, copyMealFromYesterday, applyMealTemplate, toggleFavorite, removeFood,
     setWater, setSteps, addSteps, setSleep, toggleHabit, habitStatus, finishDay,
     addWeight, addPhoto, removePhoto, addMetric,

@@ -182,11 +182,22 @@ with sync_playwright() as p:
     page.locator('[data-action="recalc-profile"]').click()
     page.wait_for_selector(".wiz-dots")
     assert page.locator(".opt-group").count() >= 1, "El cuestionario no muestra preguntas"
-    assert page.locator(".wiz-dot").count() == 5, "El cuestionario no tiene 5 pasos"
+    assert page.locator(".wiz-dot").count() == 8, "El cuestionario no tiene 8 pasos"
     page.locator('[data-action="wizard-next"]').click()
     page.wait_for_timeout(300)
-    assert "PASO 2 DE 5" in page.locator(".wiz-sheet").inner_text(), "El cuestionario no avanzó al paso 2"
+    assert "PASO 2 DE 8" in page.locator(".wiz-sheet").inner_text(), "El cuestionario no avanzó al paso 2"
     page.locator('.wiz-sheet [data-action="close-modal"]').click()
+    page.wait_for_timeout(200)
+
+    # Comprobación: sistema de juego (nivel, misiones diarias y logros)
+    page.locator('.tabbar [data-tab="plan"]').click()
+    page.wait_for_timeout(300)
+    assert page.locator(".game-strip").count() == 1, "No aparece la barra de nivel"
+    page.locator(".game-strip").click()
+    page.wait_for_selector(".quest-row")
+    assert page.locator(".quest-row").count() == 3, "Deben mostrarse 3 misiones diarias"
+    assert page.locator(".badge-tile").count() >= 18, "Faltan logros en la galería"
+    page.locator('.sheet [data-action="close-modal"]').click()
     page.wait_for_timeout(200)
 
     # Vista completa de la pantalla Plan (sin la barra fija para que no tape el contenido)

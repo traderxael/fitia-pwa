@@ -24,6 +24,7 @@
   ],
   "screenshots": [
     { "src": "screenshots/plan.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Plan diario: calorías, macros, fibra, frutas/verduras, agua y pasos" },
-    { "src": "screenshots/progreso.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Progreso: racha, peso, tendencia real, score nutricional y objetivo" }
+    { "src": "screenshots/progreso.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Progreso: nivel de jugador, racha, peso, tendencia real y score nutricional" },
+    { "src": "screenshots/juego.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Modo juego: nivel, misiones diarias y logros" }
   ]
 }

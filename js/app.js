@@ -43,12 +43,15 @@
   }
 
   function render() {
+    const lu = Store.consumeLevelUp();
+    if (lu) { levelUpNotice = lu; toast(`🎉 ¡Nivel ${lu.level} — ${lu.title}!`); }
     Store.selectedDate = selectedDate;
     view.innerHTML = UI.render(tab, selectedDate, {
       aiMode,
       guiaSubtab,
       weekAnchor,
-      standalone: isStandalone()
+      standalone: isStandalone(),
+      levelUp: levelUpNotice
     });
     document.querySelectorAll('.tab').forEach((btn) => {
       const active = btn.dataset.tab === tab;
@@ -90,6 +93,7 @@
   function openModal(html) {
     stopScanner();
     modalRoot.innerHTML = html;
+    if (UI.initWheels) UI.initWheels();
     const focusable = modalRoot.querySelector('input:not([type="hidden"]), textarea, button.btn');
     if (focusable) focusable.focus();
   }
@@ -350,7 +354,11 @@
       diet: p.diet || 'ninguna',
       allergies: p.allergies || '',
       favoriteFoodIds: p.favoriteFoodIds || [],
-      conditions: p.conditions || ['ninguna']
+      conditions: p.conditions || ['ninguna'],
+      activityLevel: p.activityLevel || ({ 1.2: 'sedentario', 1.375: 'ligero', 1.55: 'moderado', 1.725: 'muyactivo' }[Number(p.activity)] || 'ligero'),
+      motivations: p.motivations || [],
+      focusAreas: p.focusAreas || ['completo'],
+      injuries: Array.from(new Set((p.injuries && p.injuries.length ? p.injuries : ['ninguna']).map((i) => (i === 'hombro' || i === 'muneca') ? 'brazos' : i)))
     };
   }
 
@@ -383,19 +391,17 @@
 
   function validateWizardStep() {
     const d = wizard.data;
-    if (wizard.step === 0) {
-      const w = Number(d.weight);
-      const h = Number(d.height);
-      const a = Number(d.age);
-      if (!(w >= 30 && w <= 300)) { toast('Ingresa un peso válido (30–300 kg)'); return false; }
-      if (!(h >= 120 && h <= 230)) { toast('Ingresa una altura válida (120–230 cm)'); return false; }
-      if (!(a >= 14 && a <= 100)) { toast('Ingresa una edad válida (14–100)'); return false; }
-    }
     if (wizard.step === 1 && d.targetWeight) {
       const tw = Number(d.targetWeight);
       if (!(tw >= 30 && tw <= 300)) { toast('El peso objetivo debe estar entre 30 y 300 kg'); return false; }
-      if (d.goal === 'perdida' && tw >= Number(d.weight)) { toast('Para perder grasa, el peso objetivo debe ser menor al actual'); return false; }
-      if (d.goal === 'ganancia' && tw <= Number(d.weight)) { toast('Para ganar músculo, el peso objetivo debe ser mayor al actual'); return false; }
+    }
+    if (wizard.step === 4) {
+      const w = Number(d.weight);
+      const h = Number(d.height);
+      const a = Number(d.age);
+      if (!(w >= 30 && w <= 300)) { toast('Ajusta tu peso con la rueda (30–300 kg)'); return false; }
+      if (!(h >= 120 && h <= 230)) { toast('Ajusta tu altura con la rueda (120–230 cm)'); return false; }
+      if (!(a >= 14 && a <= 90)) { toast('Ajusta tu edad con la rueda (14–90 años)'); return false; }
     }
     return true;
   }
@@ -408,11 +414,20 @@
     const num = (v, def) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : def; };
     const weight = num(d.weight, 70);
     const goal = d.goal || 'perdida';
-    let targetWeight = num(d.targetWeight, 0);
-    if (!targetWeight) {
-      targetWeight = goal === 'perdida' ? Math.max(40, Math.round((weight - 5) * 10) / 10) : goal === 'ganancia' ? Math.round((weight + 4) * 10) / 10 : weight;
+    let targetWeight = num(d.targetWeight, 0) || 70;
+    if (goal === 'perdida') {
+      if (targetWeight >= weight) targetWeight = Math.max(40, Math.round((weight - 5) * 10) / 10);
+    } else if (goal === 'ganancia') {
+      if (targetWeight <= weight) targetWeight = Math.round((weight + 4) * 10) / 10;
+    } else if (goal === 'mantenimiento') {
+      targetWeight = weight;
+    } else if (goal === 'recomposicion' && targetWeight > weight) {
+      targetWeight = weight;
     }
     const conds = (Array.isArray(d.conditions) && d.conditions.length) ? d.conditions.filter(Boolean) : ['ninguna'];
+    const activityLevel = d.activityLevel || 'ligero';
+    const ACTIVITY_BY_LEVEL = { sedentario: 1.2, ligero: 1.375, moderado: 1.55, muyactivo: 1.725 };
+    const focusAreas = (Array.isArray(d.focusAreas) && d.focusAreas.length) ? d.focusAreas : ['completo'];
     const fresh = window.APP_DATA.realState({
       name: d.name || 'Tú',
       sex: d.sex || 'masculino',
@@ -423,7 +438,8 @@
       goal,
       weeklyRate: num(d.rate, 0.5),
       stepsGoal: WIZ_STEPS_GOAL[d.stepsLevel] || 8000,
-      activity: WIZ_STEPS_ACTIVITY[d.stepsLevel] || 1.375,
+      activity: ACTIVITY_BY_LEVEL[activityLevel] || WIZ_STEPS_ACTIVITY[d.stepsLevel] || 1.375,
+      activityLevel,
       trainDays: num(d.trainDays, 3),
       experience: d.experience || 'principiante',
       place: d.place || 'casa',
@@ -439,7 +455,9 @@
       waist: d.waist ? Number(d.waist) : null,
       hip: d.hip ? Number(d.hip) : null,
       mealsPerDay: num(d.mealsPerDay, 4),
-      favoriteFoodIds: Array.isArray(d.favoriteFoodIds) ? d.favoriteFoodIds : []
+      favoriteFoodIds: Array.isArray(d.favoriteFoodIds) ? d.favoriteFoodIds : [],
+      motivations: Array.isArray(d.motivations) ? d.motivations : [],
+      focusAreas
     });
     const wasReconfig = wizard.isReconfig;
     if (wasReconfig) {
@@ -468,6 +486,7 @@
   let activeFoodCategory = 'Todos';
   let showAllFoods = false;
   let wizard = null;
+  let levelUpNotice = null;
 
   function filterFoods(query) {
     const q = (query || '').toLowerCase();
@@ -1040,12 +1059,13 @@
         if (!group) break;
         const multi = group.dataset.multi === '1';
         const value = el.dataset.value;
+        const exclusive = group.dataset.exclusive || 'ninguna';
         if (multi) {
-          if (value === 'ninguna') {
+          if (value === exclusive) {
             group.querySelectorAll('.opt').forEach((o) => o.classList.remove('selected'));
             el.classList.add('selected');
           } else {
-            const none = group.querySelector('.opt[data-value="ninguna"]');
+            const none = group.querySelector(`.opt[data-value="${exclusive}"]`);
             if (none) none.classList.remove('selected');
             el.classList.toggle('selected');
             if (!group.querySelector('.opt.selected') && none) none.classList.add('selected');
@@ -1056,15 +1076,20 @@
         }
         break;
       }
+      case 'wheel-unit':
+        if (UI.toggleWheelUnit) UI.toggleWheelUnit(el);
+        break;
+      case 'open-game':
+        openModal(UI.gameModal(Store.gameProgress()));
+        break;
+      case 'dismiss-levelup':
+        levelUpNotice = null;
+        render();
+        break;
       case 'wizard-next': {
         collectWizard();
         if (!validateWizardStep()) break;
-        if (wizard.step === 0 && !wizard.data.targetWeight) {
-          const w = Number(wizard.data.weight) || 70;
-          const g = wizard.data.goal || 'perdida';
-          wizard.data.targetWeight = String(g === 'perdida' ? Math.max(40, Math.round((w - 5) * 10) / 10) : g === 'ganancia' ? Math.round((w + 4) * 10) / 10 : w);
-        }
-        wizard.step = Math.min(4, wizard.step + 1);
+        wizard.step = Math.min(7, wizard.step + 1);
         renderWizard();
         break;
       }

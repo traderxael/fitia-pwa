@@ -28,10 +28,18 @@ PWA saludable de **nutrición, entrenamiento y control de peso** — inspirada e
 - Fotos de progreso (IndexedDB, sin reventar localStorage), métricas corporales, gráficas de 14 días e imagen para compartir.
 
 ### 🧭 Guía (mi ruta + consejos + comunidad)
-- **Cuestionario de personalización de 5 pasos** al empezar (y rehacerlo desde Ajustes → *Recalcular*): pregunta por tu cuerpo (sexo, edad, altura, peso, cintura y cadera opcionales), objetivo, experiencia, lugar y equipo, días y minutos por sesión, lesiones, sueño, estrés, sedentarismo, pasos, comidas al día, dieta, alergias, alimentos favoritos y condiciones de salud.
-- Con esas respuestas la app **adapta de verdad**: calcula calorías/macros, arma una **rutina personalizada** (sin ejercicios que carguen tus lesiones, según tu equipo y tiempo), **filtra los alimentos por tu dieta** (vegano, vegetariano, sin gluten, sin lactosa), muestra solo tus comidas al día, pone en favoritos lo que te gusta y **añade pasos extra a tu hoja de ruta** (sueño, sedentarismo, hipertensión, diabetes, tiroides, embarazo, TCA, lesiones, dieta…).
+- **Cuestionario de personalización de 8 pasos** al empezar (y rehacerlo desde Ajustes → *Recalcular*): género (Hombre / Mujer / Otro), objetivo (Ganar Músculo / Perder Peso / Verse Mejor / Mantenerse en Forma), **motivación** (salud, apariencia, estrés, apoyo social, disfrute), nivel de fitness, **áreas de enfoque** (cuerpo completo, pecho, espalda, brazos, hombros, abdominales, piernas, glúteos), **ruedas** de edad, altura (cm/ft), peso y peso objetivo (kg/lbs), cintura/cadera opcionales, nivel de actividad, días/sesiones, lugar y equipo, **problemas de salud** (rodilla, caderas, espalda o hernia, brazos y hombros, no puedo saltar), sueño, estrés, sedentarismo, pasos, comidas al día, dieta, alergias, alimentos favoritos y condiciones médicas.
+- Con esas respuestas la app **adapta de verdad**: calcula calorías/macros (incluye sexo «Otro»), arma una **rutina personalizada** con prioridad a tus áreas de enfoque y sin ejercicios que carguen tus lesiones, **filtra los alimentos por tu dieta** (vegano, vegetariano, sin gluten, sin lactosa), muestra solo tus comidas al día, pone en favoritos lo que te gusta y **añade pasos extra a tu hoja de ruta** (sueño, sedentarismo, hipertensión, diabetes, tiroides, embarazo, TCA, lesiones, enfoque, dieta…).
 - Con embarazo/lactancia o historial de TCA el plan pasa a **mantenimiento** sin déficit, con avisos de seguridad.
 - Perfil metabólico real (BMR, TDEE, IMC, cintura/altura, grasa corporal estimada) y **hoja de ruta de 6 pasos + pasos personalizados**.
+
+### 🎮 Modo juego: niveles, XP, misiones y logros (gamificación)
+- **XP por hábitos saludables** (tope diario de 120 XP): 3 comidas registradas (+15), proteína ≥85% (+10), fibra (+10), 5 frutas/verduras (+8), agua (+8), pasos (+10), entreno de fuerza (+20), cardio 20 min (+12), sueño 7–9 h (+10), cerrar el día (+10). **Los logros dan +25 XP cada uno.**
+- **Niveles y títulos**: 1 Recluta → 2 Aprendiz → 3 Explorador → 4 Cazador de Hábitos → 5 Guerrero Saludable → 6 Guardián → 7 Atleta → 8 Campeón → 9 Maestro → 10 Leyenda → … **Etapas**: 🌱 Inicio, 🔥 Constancia, ⚔️ Fuerza, 🏆 Maestría, 👑 Leyenda. Barra de XP, subida de nivel con **banner y confeti** (no bloqueante, no interrumpe).
+- **3 misiones diarias** rotatorias con barra de progreso (ej. proteína ≥85%, agua, cardio, pasos…).
+- **18 logros** (Primer bocado, Primer entreno, Récord personal, Racha de 3 / 7 / 30 días, Caminante 10k pasos, Cinco al día, Fibra amiga, Bien hidratado, Día de diez ≥80, Primer pesaje, Antes y después, Nivel 5 / 10, Mil de experiencia, Diez batallas, Cocinero) + galería de **12 títulos** por nivel.
+- Dónde se ve: tira de nivel en **Plan** (LV + título + etapa + XP de hoy + racha 🔥), tarjeta de jugador en **Progreso**, y modal completo de misiones/logros/títulos tocando la tira o «Ver misiones y logros».
+- **Diseño responsable**: el juego premia hábitos completos, no restricción extrema; el XP está topado por día y nunca penaliza registrar comida de más. Referencias: meta-análisis de gamificación en actividad física (insignias 72%, niveles 50% — Mazeas et al., JMIR 2022), revisión de apps de fitness gamificadas (Cotton et al., Am J Health Promot 2018), rachas intactas aumentan la conducta — JCR 2022; base de autoeficacia y competencia (teoría de autodeterminación: autonomía, competencia, relación); cribado de salud inspirado en **PAR-Q+** (CSEP) y ACSM.
 - **Checklist de hábitos saludables** de hoy: agua, pasos, 5 frutas/verduras, fibra ≥25 g, entreno, sueño 7–9 h.
 - Guías prácticas: Método del Plato Saludable 50/25/25, protocolo anti-estancamiento, saciedad en déficit, sobrecarga progresiva y **señales de alerta médica**.
 - Comunidad con historias, publicaciones propias con foto, likes, comentarios, seguir y buscar.
@@ -84,7 +92,8 @@ js/api.js             Cliente de API con degradado local
 js/foods.js           78 alimentos + Open Food Facts (búsqueda y código de barras)
 js/exercises.js       28 ejercicios, rutinas, cardio METs, wger
 js/guides.js          Perfil metabólico, hoja de ruta, hábitos y consejos
-js/personal.js        Preguntas → rutina personalizada, ejercicios por lesión, pasos extra
+js/personal.js        Preguntas → rutina personalizada, enfoque, ejercicios por lesión, pasos extra
+js/game.js            XP, niveles, títulos, misiones diarias y 18 logros
 js/data.js            Cálculo de metas (Mifflin-St Jeor + seguridad), estados iniciales
 js/store.js           Estado, IndexedDB media, entreno, score, coach adaptativo
 js/ui.js              Render de pantallas y modales

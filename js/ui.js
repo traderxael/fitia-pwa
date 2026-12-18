@@ -158,11 +158,13 @@
         </div>
       </div>
 
+      ${o.levelUp ? levelUpBanner(o.levelUp) : ''}
       <div class="week-nav">
         <button class="week-arrow" type="button" data-action="shift-week" data-dir="-7" aria-label="Semana anterior">‹</button>
         <div class="week grow">${week}</div>
         <button class="week-arrow" type="button" data-action="shift-week" data-dir="7" aria-label="Semana siguiente">›</button>
       </div>
+      ${gameStrip(Store.gameProgress())}
       ${promo}
 
       <section class="card">
@@ -498,6 +500,7 @@
     const metrics = s.metrics.slice(-3).map((m) => `<div class="mini-row"><span>${esc(m.name)}</span><strong>${esc(m.value)} ${esc(m.unit)}</strong></div>`).join('');
 
     return `
+      ${playerCard(Store.gameProgress())}
       ${streakCard}
       <section class="connect" style="margin-top:14px">
         <div>
@@ -654,7 +657,7 @@
       const chips = [];
       const dietLabels = { 'vegano': 'Vegano/a', 'vegetariano': 'Vegetariano/a', 'sin gluten': 'Sin gluten', 'sin lactosa': 'Sin lactosa' };
       const condLabels = { diabetes: 'Diabetes', hipertension: 'Hipertensión', tiroides: 'Tiroides', embarazo: 'Embarazo/lactancia', tca: 'Historial TCA' };
-      const injLabels = { rodilla: 'Rodilla', espalda: 'Espalda baja', hombro: 'Hombro', muneca: 'Muñeca' };
+      const injLabels = { rodilla: 'Rodilla', caderas: 'Caderas', espalda: 'Espalda/hernia', brazos: 'Brazos y hombros', saltar: 'No puedo saltar', hombro: 'Hombro', muneca: 'Muñeca' };
       if (profile.diet && profile.diet !== 'ninguna') chips.push(`🥗 ${dietLabels[profile.diet] || profile.diet}`);
       if (profile.place) chips.push(`📍 ${profile.place === 'gym' ? 'Gimnasio' : profile.place === 'ambos' ? 'Casa + Gym' : 'Casa'}${profile.equipment === 'ninguno' ? ' · sin equipo' : profile.equipment === 'mancuernas' ? ' · mancuernas' : ''}`);
       if (profile.trainDays) chips.push(`🏋️ ${profile.trainDays} días/sem`);
@@ -666,6 +669,8 @@
       if (activeConds.length) chips.push(`🩺 ${activeConds.map((c) => condLabels[c] || c).join(', ')}`);
       const activeInj = (profile.injuries || []).filter((i) => i && i !== 'ninguna');
       if (activeInj.length) chips.push(`⚠️ ${activeInj.map((i) => injLabels[i] || i).join(', ')}`);
+      const activeFocus = (profile.focusAreas || []).filter((a) => a && a !== 'completo');
+      if (activeFocus.length) chips.push(`🎯 Enfoque: ${activeFocus.join(', ')}`);
       const chipsHtml = chips.length ? `<div class="profile-chips">${chips.map((c) => `<span class="profile-chip">${esc(c)}</span>`).join('')}</div>` : '';
       let bodyStats = '';
       if (profile.waist && profile.height) {
@@ -1099,21 +1104,140 @@
   }
 
   /* ---------------- Wizard de personalización (preguntas por pasos) ---------------- */
-  function optGroup(key, options, current, multi) {
+  function optGroup(key, options, current, multi, opts) {
+    const o = opts || {};
     const sel = Array.isArray(current) ? current.map(String) : (current !== undefined && current !== null && current !== '' ? [String(current)] : []);
-    return `<div class="opt-group" data-group="${esc(key)}" ${multi ? 'data-multi="1"' : ''}>
-      ${options.map((o) => `<button type="button" class="opt ${sel.includes(String(o.value)) ? 'selected' : ''}" data-action="wiz-opt" data-value="${esc(String(o.value))}">${o.emoji ? `<span aria-hidden="true">${o.emoji}</span> ` : ''}${esc(o.label)}</button>`).join('')}
+    return `<div class="opt-group ${o.column ? 'opt-col' : ''}" data-group="${esc(key)}" ${multi ? 'data-multi="1"' : ''} ${o.exclusive ? `data-exclusive="${esc(o.exclusive)}"` : ''}>
+      ${options.map((op) => `<button type="button" class="opt ${o.column ? 'opt-card' : ''} ${sel.includes(String(op.value)) ? 'selected' : ''}" data-action="wiz-opt" data-value="${esc(String(op.value))}">
+        ${op.emoji ? `<span class="opt-emoji" aria-hidden="true">${op.emoji}</span>` : ''}
+        <span class="opt-text"><span class="opt-label">${esc(op.label)}</span>${op.desc ? `<small>${esc(op.desc)}</small>` : ''}</span>
+        ${multi ? '<span class="opt-check" aria-hidden="true"></span>' : ''}
+      </button>`).join('')}
     </div>`;
+  }
+
+  /* ---- Ruedas tipo carrete: edad, altura (cm/ft) y peso (kg/lbs) ---- */
+  const WHEEL_UNITS = { age: [''], height: ['cm', 'ft'], weight: ['kg', 'lbs'] };
+
+  function wheelItems(kind, unit, current) {
+    const items = [];
+    if (kind === 'age') {
+      for (let v = 14; v <= 90; v++) items.push({ v, label: String(v) });
+      return items;
+    }
+    if (kind === 'height') {
+      if (unit === 'ft') {
+        for (let inches = 51; inches <= 86; inches++) {
+          items.push({ v: Math.round(inches * 2.54), label: `${Math.floor(inches / 12)}′${inches % 12}″` });
+        }
+      } else {
+        for (let cm = 130; cm <= 220; cm++) items.push({ v: cm, label: `${cm} cm` });
+      }
+      return items;
+    }
+    if (unit === 'lbs') {
+      for (let lb = 77; lb <= 550; lb++) items.push({ v: Math.round((lb / 2.20462) * 10) / 10, label: `${lb} lb` });
+    } else {
+      for (let kg = 35; kg <= 250; kg += 0.5) items.push({ v: kg, label: `${kg % 1 === 0 ? kg : kg.toFixed(1)} kg` });
+    }
+    return items;
+  }
+
+  function wheelBlock(hiddenId, kind, value, unit) {
+    const u = unit || (WHEEL_UNITS[kind] || [''])[0] || '';
+    const cur = Number(value) || (kind === 'age' ? 30 : kind === 'height' ? 170 : 70);
+    const items = wheelItems(kind, kind === 'age' ? undefined : u, cur);
+    let best = 0;
+    let bestDiff = Infinity;
+    items.forEach((it, i) => { const dd = Math.abs(it.v - cur); if (dd < bestDiff) { bestDiff = dd; best = i; } });
+    const html = items.map((it, i) => `<div class="wheel-item ${i === best ? 'selected' : ''}" data-v="${it.v}" role="option" aria-selected="${i === best}">${esc(it.label)}</div>`).join('');
+    const units = WHEEL_UNITS[kind] || [''];
+    const toggle = units.length > 1
+      ? `<div class="unit-toggle" role="group">${units.map((x) => `<button type="button" class="unit-opt ${x === u ? 'on' : ''}" data-action="wheel-unit" data-target="${hiddenId}" data-unit="${x}">${x}</button>`).join('')}</div>`
+      : '';
+    const label = kind === 'age' ? 'Edad' : kind === 'height' ? 'Altura' : 'Peso';
+    return `<div class="wheel-wrap">
+      <input type="hidden" id="${hiddenId}" value="${items[best].v}">
+      <div class="wheel" data-kind="${kind}" data-target="${hiddenId}" data-unit="${u}" role="listbox" aria-label="${label}">${html}</div>
+      ${toggle}
+    </div>`;
+  }
+
+  function initWheels() {
+    document.querySelectorAll('.wheel').forEach((wheel) => {
+      if (wheel.dataset.wheelBound) return;
+      wheel.dataset.wheelBound = '1';
+      const getItems = () => Array.from(wheel.querySelectorAll('.wheel-item'));
+      const selectIndex = (idx, opts) => {
+        const items = getItems();
+        const clamped = Math.max(0, Math.min(items.length - 1, idx));
+        items.forEach((it, i) => { it.classList.toggle('selected', i === clamped); it.setAttribute('aria-selected', i === clamped ? 'true' : 'false'); });
+        const hidden = document.getElementById(wheel.dataset.target);
+        if (hidden && items[clamped]) hidden.value = items[clamped].dataset.v;
+        if (opts && opts.scroll) {
+          const it = items[clamped];
+          wheel.scrollTo({ top: Math.max(0, it.offsetTop - wheel.clientHeight / 2 + it.offsetHeight / 2), behavior: opts.smooth ? 'smooth' : 'auto' });
+        }
+      };
+      const centerIndex = () => {
+        const items = getItems();
+        if (!items.length) return 0;
+        const center = wheel.scrollTop + wheel.clientHeight / 2;
+        let best = 0;
+        let bestDiff = Infinity;
+        items.forEach((it, i) => {
+          const ic = it.offsetTop + it.offsetHeight / 2;
+          const dd = Math.abs(ic - center);
+          if (dd < bestDiff) { bestDiff = dd; best = i; }
+        });
+        return best;
+      };
+      let wheelReady = false;
+      let scrollTimer;
+      wheel.addEventListener('scroll', () => {
+        if (!wheelReady) return;
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => { selectIndex(centerIndex(), null); }, 90);
+      }, { passive: true });
+      wheel.addEventListener('click', (ev) => {
+        const it = ev.target.closest('.wheel-item');
+        if (!it) return;
+        selectIndex(getItems().indexOf(it), { scroll: true, smooth: true });
+      });
+      const sel = getItems().findIndex((it) => it.classList.contains('selected'));
+      requestAnimationFrame(() => selectIndex(sel < 0 ? 0 : sel, { scroll: true }));
+      setTimeout(() => selectIndex(sel < 0 ? 0 : sel, { scroll: true }), 150);
+      setTimeout(() => { wheelReady = true; }, 500);
+    });
+  }
+
+  function toggleWheelUnit(btn) {
+    const target = btn.dataset.target;
+    const unit = btn.dataset.unit;
+    const wheel = document.querySelector(`.wheel[data-target="${target}"]`);
+    if (!wheel) return;
+    const hidden = document.getElementById(target);
+    const kind = wheel.dataset.kind;
+    const current = hidden ? hidden.value : '';
+    const tmp = document.createElement('div');
+    tmp.innerHTML = wheelBlock(target, kind, current, unit);
+    const wrap = wheel.closest('.wheel-wrap');
+    const newWrap = tmp.querySelector('.wheel-wrap');
+    if (wrap && newWrap) wrap.innerHTML = newWrap.innerHTML;
+    initWheels();
   }
 
   function onboardingStep(data, step, isReconfig) {
     const d = data || {};
-    const total = 5;
+    const total = 8;
     const titles = [
-      ['¿Quién eres?', 'Cuéntame de tu cuerpo para calcular tu metabolismo basal real.'],
-      ['¿A dónde quieres llegar?', 'Tu objetivo define el déficit o superávit y los macros.'],
-      ['¿Cómo entrenas hoy?', 'Con esto armamos tu rutina personalizada, respetando lesiones y tu equipo.'],
-      ['¿Cómo vives y comes?', 'Pequeños ajustes a tu rutina real mejoran los resultados.'],
+      ['Elige tu género', 'Para calcular tu metabolismo basal con precisión.'],
+      ['Elige tu objetivo', '¿A dónde quieres llegar? Podrás cambiarlo cuando quieras.'],
+      ['¿Qué te motiva a entrenar?', 'Tu motivación guía los consejos y retos que te damos.'],
+      ['Elige tus áreas de enfoque', 'Tu rutina dará prioridad a lo que quieras trabajar.'],
+      ['Datos de tu cuerpo', 'Desliza las ruedas para ajustar tu edad, altura y peso.'],
+      ['Tu actividad y entrenamiento', 'Nivel de actividad, días, equipo y salud articular.'],
+      ['¿Cómo vives y comes?', 'Sueño, estrés, comidas, dieta y alimentos favoritos.'],
       ['Salud y seguridad', 'Lo último: personalizamos con precaución.']
     ];
     const title = isReconfig && step === 0 ? 'Rehacer mi cuestionario' : titles[step][0];
@@ -1122,49 +1246,92 @@
     let body = '';
     if (step === 0) {
       body = `
-        <label class="field"><span>Nombre o apodo</span><input id="on-name" type="text" placeholder="Tu nombre" value="${esc(d.name || '')}" maxlength="20"></label>
-        <div class="wiz-q">Sexo (para el cálculo del metabolismo basal)</div>
-        ${optGroup('sex', [{ value: 'masculino', label: 'Masculino', emoji: '♂️' }, { value: 'femenino', label: 'Femenino', emoji: '♀️' }], d.sex || 'masculino')}
-        <div class="row">
-          <label class="field grow"><span>Edad</span><input id="on-age" type="number" min="14" max="100" value="${esc(d.age || '30')}"></label>
-          <label class="field grow"><span>Altura (cm)</span><input id="on-height" type="number" min="120" max="230" value="${esc(d.height || '170')}"></label>
-        </div>
-        <div class="row">
-          <label class="field grow"><span>Peso actual (kg)</span><input id="on-weight" type="number" min="30" max="300" step="0.1" value="${esc(d.weight || '')}" placeholder="Ej. 72"></label>
-          <label class="field grow"><span>Peso objetivo (kg)</span><input id="on-target-weight" type="number" min="30" max="300" step="0.1" value="${esc(d.targetWeight || '')}" placeholder="Lo calculamos si lo dejas vacío"></label>
-        </div>
-        <div class="row">
-          <label class="field grow"><span>Cintura (cm, opcional)</span><input id="on-waist" type="number" min="30" max="250" value="${esc(d.waist || '')}" placeholder="A la altura del ombligo"></label>
-          <label class="field grow"><span>Cadera (cm, opcional)</span><input id="on-hip" type="number" min="30" max="250" value="${esc(d.hip || '')}" placeholder="En la zona más ancha"></label>
-        </div>`;
+        ${optGroup('sex', [
+          { value: 'masculino', label: 'Hombre', emoji: '♂️' },
+          { value: 'femenino', label: 'Mujer', emoji: '♀️' },
+          { value: 'otro', label: 'Otro', emoji: '🧑' }
+        ], d.sex || 'masculino', false, { column: true })}
+        <label class="field" style="margin-top:8px"><span>Nombre o apodo (opcional)</span><input id="on-name" type="text" placeholder="Tu nombre" value="${esc(d.name || '')}" maxlength="20"></label>`;
     } else if (step === 1) {
       body = `
-        <div class="wiz-q">¿Qué quieres lograr?</div>
         ${optGroup('goal', [
-          { value: 'perdida', label: 'Perder grasa', emoji: '🔥' },
-          { value: 'recomposicion', label: 'Recomponer (bajar grasa y tonificar)', emoji: '⚡' },
-          { value: 'ganancia', label: 'Ganar músculo', emoji: '💪' },
-          { value: 'mantenimiento', label: 'Mantener y estar sano', emoji: '⚖️' }
-        ], d.goal || 'perdida')}
+          { value: 'ganancia', label: 'Ganar Músculo', emoji: '💪' },
+          { value: 'perdida', label: 'Perder Peso', emoji: '🔥' },
+          { value: 'recomposicion', label: 'Verse Mejor', emoji: '✨' },
+          { value: 'mantenimiento', label: 'Mantenerse en Forma', emoji: '⚖️' }
+        ], d.goal || 'perdida', false, { column: true })}
+        <div class="wiz-q">¿Cuál es tu peso objetivo?</div>
+        ${wheelBlock('on-target-weight', 'weight', d.targetWeight || '')}
+        <label class="field"><span>Ritmo semanal</span>
+          <select id="on-rate">
+            <option value="0.25" ${d.rate === '0.25' ? 'selected' : ''}>Suave · 0,25 kg/sem</option>
+            <option value="0.5" ${(!d.rate || d.rate === '0.5') ? 'selected' : ''}>Saludable · 0,5 kg/sem</option>
+            <option value="0.75" ${d.rate === '0.75' ? 'selected' : ''}>Intenso · 0,75 kg/sem</option>
+          </select>
+        </label>
+        <p class="tiny muted">Ritmo saludable: 0,25–0,75 kg por semana. La app aplica límites de seguridad.</p>`;
+    } else if (step === 2) {
+      body = `
+        ${optGroup('motivations', [
+          { value: 'salud', label: 'Salud', emoji: '🫀' },
+          { value: 'perdida', label: 'Pérdida de peso', emoji: '⚖️' },
+          { value: 'apariencia', label: 'Apariencia', emoji: '✨' },
+          { value: 'estres', label: 'Alivio del estrés', emoji: '🧘' },
+          { value: 'social', label: 'Apoyo social', emoji: '👥' },
+          { value: 'disfrute', label: 'Disfrute', emoji: '🎉' }
+        ], d.motivations || [], true, { column: true })}
+        <div class="wiz-subhead">Elige tu nivel de fitness</div>
+        ${optGroup('experience', [
+          { value: 'principiante', label: 'Principiante', desc: 'Soy nuevo o solo lo he intentado un poco', emoji: '🌱' },
+          { value: 'intermedio', label: 'Intermedio', desc: 'Ya he levantado pesas antes', emoji: '🔁' },
+          { value: 'avanzado', label: 'Avanzado', desc: 'Llevo un tiempo levantando pesas', emoji: '🏋️' }
+        ], d.experience || 'principiante', false, { column: true })}`;
+    } else if (step === 3) {
+      body = `
+        ${optGroup('focusAreas', [
+          { value: 'completo', label: 'Cuerpo Completo', emoji: '🧍' },
+          { value: 'pecho', label: 'Pecho', emoji: '🏋️' },
+          { value: 'espalda', label: 'Espalda', emoji: '🔙' },
+          { value: 'brazos', label: 'Brazos', emoji: '💪' },
+          { value: 'hombros', label: 'Hombros', emoji: '🤷' },
+          { value: 'abdominales', label: 'Abdominales', emoji: '🧱' },
+          { value: 'piernas', label: 'Piernas', emoji: '🦵' },
+          { value: 'gluteos', label: 'Glúteos', emoji: '🍑' }
+        ], d.focusAreas || ['completo'], true, { column: true, exclusive: 'completo' })}
+        <p class="tiny muted">Puedes elegir varias. «Cuerpo Completo» entrena todo por igual.</p>`;
+    } else if (step === 4) {
+      body = `
+        <div class="wiz-q">¿Cuántos años tienes?</div>
+        ${wheelBlock('on-age', 'age', d.age || '')}
+        <div class="wiz-q">¿Cuánto mides?</div>
+        ${wheelBlock('on-height', 'height', d.height || '')}
+        <div class="wiz-q">¿Cuánto pesas?</div>
+        ${wheelBlock('on-weight', 'weight', d.weight || '')}
+        <div class="row" style="margin-top:6px">
+          <label class="field grow"><span>Cintura (cm, opcional)</span><input id="on-waist" type="number" min="30" max="250" value="${esc(d.waist || '')}" placeholder="A la altura del ombligo"></label>
+          <label class="field grow"><span>Cadera (cm, opcional)</span><input id="on-hip" type="number" min="30" max="250" value="${esc(d.hip || '')}" placeholder="Zona más ancha"></label>
+        </div>`;
+    } else if (step === 5) {
+      body = `
+        <div class="wiz-q">Elige tu nivel de actividad</div>
+        ${optGroup('activityLevel', [
+          { value: 'sedentario', label: 'Sedentario', desc: 'Poco o nada de ejercicio', emoji: '🪑' },
+          { value: 'ligero', label: 'Ligeramente activo', desc: 'Ejercicio ligero 1–3 días a la semana', emoji: '🚶' },
+          { value: 'moderado', label: 'Moderadamente activo', desc: 'Ejercicio moderado 4–6 días a la semana', emoji: '🏃' },
+          { value: 'muyactivo', label: 'Muy activo', desc: 'Ejercicio intenso todos los días', emoji: '⚡' }
+        ], d.activityLevel || 'ligero', false, { column: true })}
         <div class="row">
-          <label class="field grow"><span>Peso objetivo (kg)</span><input id="on-target-weight" type="number" min="30" max="300" step="0.1" value="${esc(d.targetWeight || '')}" placeholder="Ej. 68"></label>
-          <label class="field grow"><span>Ritmo semanal</span>
-            <select id="on-rate">
-              <option value="0.25" ${d.rate === '0.25' ? 'selected' : ''}>Suave · 0,25 kg/sem</option>
-              <option value="0.5" ${(!d.rate || d.rate === '0.5') ? 'selected' : ''}>Saludable · 0,5 kg/sem</option>
-              <option value="0.75" ${d.rate === '0.75' ? 'selected' : ''}>Intenso · 0,75 kg/sem</option>
+          <label class="field grow"><span>Días de fuerza por semana</span>
+            <select id="on-train-days">${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${Number(d.trainDays || 3) === n ? 'selected' : ''}>${n} días/sem</option>`).join('')}</select>
+          </label>
+          <label class="field grow"><span>Minutos por sesión</span>
+            <select id="on-session-min">
+              <option value="30" ${Number(d.sessionMin || 30) === 30 ? 'selected' : ''}>30 min</option>
+              <option value="45" ${Number(d.sessionMin || 30) === 45 ? 'selected' : ''}>45 min</option>
+              <option value="60" ${Number(d.sessionMin || 30) === 60 ? 'selected' : ''}>60 min</option>
             </select>
           </label>
         </div>
-        <p class="tiny muted">Un ritmo saludable es 0,25–0,75 kg por semana. La app aplica límites de seguridad automáticamente.</p>`;
-    } else if (step === 2) {
-      body = `
-        <div class="wiz-q">Tu experiencia entrenando</div>
-        ${optGroup('experience', [
-          { value: 'principiante', label: 'Principiante (poco o nada)', emoji: '🌱' },
-          { value: 'intermedio', label: 'Intermedio', emoji: '🔁' },
-          { value: 'avanzado', label: 'Avanzado', emoji: '🏋️' }
-        ], d.experience || 'principiante')}
         <div class="wiz-q">¿Dónde entrenas?</div>
         ${optGroup('place', [
           { value: 'casa', label: 'En casa', emoji: '🏠' },
@@ -1177,30 +1344,16 @@
           { value: 'mancuernas', label: 'Mancuernas / bandas', emoji: '🏋️' },
           { value: 'gym', label: 'Gimnasio completo', emoji: '🏟️' }
         ], d.equipment || 'ninguno')}
-        <div class="row">
-          <label class="field grow"><span>Días de fuerza por semana</span>
-            <select id="on-train-days">
-              ${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${Number(d.trainDays || 3) === n ? 'selected' : ''}>${n} días/sem</option>`).join('')}
-            </select>
-          </label>
-          <label class="field grow"><span>Minutos por sesión</span>
-            <select id="on-session-min">
-              <option value="30" ${Number(d.sessionMin || 30) === 30 ? 'selected' : ''}>30 min</option>
-              <option value="45" ${Number(d.sessionMin || 30) === 45 ? 'selected' : ''}>45 min</option>
-              <option value="60" ${Number(d.sessionMin || 30) === 60 ? 'selected' : ''}>60 min</option>
-            </select>
-          </label>
-        </div>
-        <div class="wiz-q">Lesiones o zonas a cuidar (toca las que apliquen)</div>
+        <div class="wiz-q">¿Algún problema de salud? (adaptamos tu rutina)</div>
         ${optGroup('injuries', [
-          { value: 'ninguna', label: 'Ninguna', emoji: '✅' },
+          { value: 'ninguna', label: 'Ninguno', emoji: '✅' },
           { value: 'rodilla', label: 'Rodilla', emoji: '🦵' },
-          { value: 'espalda', label: 'Espalda baja', emoji: '🔙' },
-          { value: 'hombro', label: 'Hombro', emoji: '💪' },
-          { value: 'muneca', label: 'Muñeca', emoji: '✋' }
-        ], d.injuries || ['ninguna'], true)}
-        <p class="tiny muted">Tu rutina evitará los ejercicios que cargan esas zonas.</p>`;
-    } else if (step === 3) {
+          { value: 'caderas', label: 'Caderas', emoji: '🦴' },
+          { value: 'espalda', label: 'Espalda o hernia', emoji: '🔙' },
+          { value: 'brazos', label: 'Brazos y hombros', emoji: '💪' },
+          { value: 'saltar', label: 'No puedo saltar', emoji: '🚫' }
+        ], d.injuries || ['ninguna'], true, { column: true })}`;
+    } else if (step === 6) {
       body = `
         <div class="wiz-q">¿Cuánto duermes por noche?</div>
         ${optGroup('sleepHours', [
@@ -1261,7 +1414,7 @@
           { value: 'tiroides', label: 'Tiroides', emoji: '🦋' },
           { value: 'embarazo', label: 'Embarazo / lactancia', emoji: '🤰' },
           { value: 'tca', label: 'Historial de TCA', emoji: '💭' }
-        ], d.conditions || ['ninguna'], true)}
+        ], d.conditions || ['ninguna'], true, { column: true, exclusive: 'ninguna' })}
         <div class="wiz-warn">⚠️ Si marcas embarazo, lactancia o un historial de trastorno alimentario, tu plan se ajustará a mantenimiento y te recomendamos validarlo con un profesional de salud. NutriPlan es una herramienta educativa y no sustituye el consejo médico.</div>
         <p class="tiny muted">Todo se guarda solo en tu dispositivo y puedes cambiarlo cuando quieras desde Ajustes.</p>`;
     }
@@ -1281,11 +1434,105 @@
           ${step > 0 ? '<button class="btn btn-ghost" type="button" data-action="wizard-prev" style="flex:1">← Atrás</button>' : ''}
           ${isLast
             ? '<button class="btn" type="button" data-action="wizard-finish" style="flex:1">✅ Calcular mi plan personalizado</button>'
-            : '<button class="btn" type="button" data-action="wizard-next" style="flex:1">Siguiente →</button>'}
+            : '<button class="btn" type="button" data-action="wizard-next" style="flex:1">Continuar →</button>'}
         </div>
         ${(!isReconfig && step === 0) ? '<button class="btn btn-ghost" type="button" data-action="onboard-demo" style="margin-top:10px">Explorar con datos de ejemplo</button>' : ''}
       </div>
     </div>`;
+  }
+
+  /* ---------------- Juego: nivel, XP, misiones y logros ---------------- */
+  function gameStrip(g) {
+    if (!g) return '';
+    const streakN = Store.streak();
+    return `<button class="game-strip" type="button" data-action="open-game" aria-label="Ver mi nivel, misiones y logros">
+      <span class="lvl-badge">LV ${g.level}</span>
+      <span class="game-strip-mid grow">
+        <span class="game-strip-top"><strong>${esc(g.title)}</strong><span class="tiny muted">${g.stage.emoji} ${esc(g.stage.name)}</span></span>
+        <span class="game-xpbar"><i style="width:${g.pct}%"></i></span>
+      </span>
+      <span class="game-strip-right">
+        <span class="game-streak">🔥 ${streakN}</span>
+        <span class="tiny muted">${g.todayXp} XP hoy</span>
+      </span>
+    </button>`;
+  }
+
+  function levelUpBanner(lu) {
+    const conf = Array.from({ length: 10 }, (_, i) => `<i style="--i:${i}" aria-hidden="true"></i>`).join('');
+    return `<div class="levelup-banner">
+      <span class="confetti" aria-hidden="true">${conf}</span>
+      <div class="grow">
+        <div class="tiny accent bold">¡SUBISTE DE NIVEL! 🎉</div>
+        <strong style="font-size:16px">Nivel ${lu.level} · ${esc(lu.title)}</strong>
+        <div class="tiny muted">Sigue así: tus hábitos te están haciendo más fuerte.</div>
+      </div>
+      <button class="btn btn-sm" type="button" data-action="dismiss-levelup">¡Genial!</button>
+    </div>`;
+  }
+
+  function playerCard(g) {
+    if (!g) return '';
+    const questsDone = g.quests.filter((q) => q.done).length;
+    return `<section class="card player-card">
+      <div class="player-top">
+        <div class="player-lvl">${g.level}</div>
+        <div class="grow">
+          <div class="tiny accent bold">NIVEL ${g.level} · ${g.stage.emoji} ${esc(g.stage.name.toUpperCase())}</div>
+          <h3 style="margin-top:2px">${esc(g.title)}</h3>
+          <div class="tiny muted">${fmt(g.xp)} XP · faltan ${fmt(g.toNext)} para el nivel ${g.level + 1}</div>
+        </div>
+      </div>
+      <div class="bar accent-bar" style="margin-top:12px"><i style="width:${g.pct}%"></i></div>
+      <div class="player-stats">
+        <span>⚡ ${g.todayXp}/${g.dayCap} XP hoy</span>
+        <span>🎯 ${questsDone}/${g.quests.length} misiones</span>
+        <span>🏅 ${g.badgeCount}/${g.totalBadges} logros</span>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" data-action="open-game" style="margin-top:12px;width:100%">Ver misiones y logros</button>
+    </section>`;
+  }
+
+  function gameModal(g) {
+    if (!g) return shell('Tu progreso de juego', 'Sin datos', '');
+    const questsDone = g.quests.filter((q) => q.done).length;
+    const quests = g.quests.map((q) => `<div class="quest-row ${q.done ? 'done' : ''}">
+        <span class="quest-ico" aria-hidden="true">${q.icon}</span>
+        <div class="grow">
+          <div class="row-between"><strong class="small">${esc(q.label)}</strong><span class="tiny accent">+${q.xp} XP</span></div>
+          <div class="bar ${q.done ? 'green-bar' : ''}" style="margin-top:6px"><i style="width:${Math.round(Math.min(1, q.ratio || 0) * 100)}%"></i></div>
+        </div>
+        <span class="quest-check" aria-hidden="true">${q.done ? '✓' : ''}</span>
+      </div>`).join('');
+    const badges = g.badges.map((b) => `<div class="badge-tile ${b.unlocked ? 'on' : ''}">
+        <span class="badge-ico" aria-hidden="true">${b.icon}</span>
+        <strong>${esc(b.title)}</strong>
+        <small>${esc(b.desc)}</small>
+        <em>${b.unlocked ? '✓ conseguido' : 'bloqueado'}</em>
+      </div>`).join('');
+    const G = global.APP_GAME || { TITLES: [] };
+    const titles = (G.TITLES || []).map((t, i) => {
+      const lvl = i + 1;
+      const on = g.level >= lvl;
+      return `<div class="title-row ${on ? 'on' : ''} ${g.level === lvl ? 'current' : ''}"><span>Nv ${lvl}</span><strong>${esc(t)}</strong>${g.level === lvl ? '<em>tú</em>' : (on ? '<em>✓</em>' : '')}</div>`;
+    }).join('');
+    return shell('Tu progreso de juego', `Nivel ${g.level} · ${g.title} · ${fmt(g.xp)} XP`, `
+      <div class="card" style="margin-bottom:6px">
+        <div class="player-top">
+          <div class="player-lvl">${g.level}</div>
+          <div class="grow">
+            <div class="tiny accent bold">${g.stage.emoji} ${esc(g.stage.name.toUpperCase())} · FALTAN ${fmt(g.toNext)} XP</div>
+            <h3 style="margin-top:2px">${esc(g.title)}</h3>
+          </div>
+        </div>
+        <div class="bar accent-bar" style="margin-top:10px"><i style="width:${g.pct}%"></i></div>
+      </div>
+      <div class="section-head"><h2>🎯 Misiones de hoy</h2><span class="tiny muted">${questsDone}/${g.quests.length} hechas</span></div>
+      <div class="card stack" style="gap:12px">${quests}</div>
+      <div class="section-head"><h2>🏅 Logros</h2><span class="tiny muted">${g.badgeCount}/${g.totalBadges}</span></div>
+      <div class="badge-grid">${badges}</div>
+      <div class="section-head"><h2>📜 Títulos</h2></div>
+      <div class="card titles-list">${titles}</div>`);
   }
 
   function sync() {
@@ -1360,7 +1607,8 @@
   }
 
   global.UI = {
-    render, onboardingStep, installGuide, sync, addFood, foodRow, barcodeScanner, photoFood, quantity,
+    render, onboardingStep, initWheels, toggleWheelUnit, gameModal, gameStrip, playerCard, levelUpBanner,
+    installGuide, sync, addFood, foodRow, barcodeScanner, photoFood, quantity,
     stepsModal, cardioModal, exercisePickerModal, newRoutineModal, workoutDetailModal,
     weight, targets, photo, metric, comment, newPost, scoreDetail, settings, statsDetail,
     story, socialSearch, macroBar, esc, fmt

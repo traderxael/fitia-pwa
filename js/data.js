@@ -59,16 +59,16 @@
     const weight = Math.max(30, Number(profile.weight) || 70);
     const height = Math.max(120, Number(profile.height) || 170);
     const age = Math.max(14, Number(profile.age) || 30);
-    const sex = profile.sex === 'femenino' ? 'femenino' : 'masculino';
+    const sex = profile.sex === 'femenino' ? 'femenino' : profile.sex === 'otro' ? 'otro' : 'masculino';
     const activity = Number(profile.activity) || 1.375;
     const goal = profile.goal || 'mantenimiento';
     const weeklyRate = Math.max(0.1, Math.min(0.9, Number(profile.weeklyRate) || 0.5));
     const conds = Array.isArray(profile.conditions) ? profile.conditions : [];
     const safety = profile.safety || (conds.includes('embarazo') ? 'embarazo' : conds.includes('tca') ? 'tca' : null);
 
-    const bmr = 10 * weight + 6.25 * height - 5 * age + (sex === 'femenino' ? -161 : 5);
+    const bmr = 10 * weight + 6.25 * height - 5 * age + (sex === 'femenino' ? -161 : sex === 'otro' ? -78 : 5);
     const tdee = bmr * activity;
-    const minKcal = sex === 'femenino' ? 1200 : 1500;
+    const minKcal = sex === 'femenino' || sex === 'otro' ? 1200 : 1500;
 
     let rawKcal = tdee;
     if (safety) {
@@ -150,8 +150,12 @@
         favoriteFoodIds: ['huevo', 'pollo', 'avena'],
         recommendedRoutineId: null,
         safety: null,
+        motivations: ['salud', 'apariencia'],
+        focusAreas: ['completo'],
+        activityLevel: 'ligero',
         targets: { kcal: 1950, p: 148, c: 198, g: 63, fiber: 27 }
       },
+      gamification: { badges: {}, lastLevel: null },
       days: {
         [today]: {
           water: 5,
@@ -304,8 +308,12 @@
         mealsPerDay: Math.min(5, Math.max(3, Number(profile.mealsPerDay) || 4)),
         favoriteFoodIds: Array.isArray(profile.favoriteFoodIds) ? profile.favoriteFoodIds : [],
         recommendedRoutineId: null,
-        safety
+        safety,
+        motivations: Array.isArray(profile.motivations) ? profile.motivations : [],
+        focusAreas: Array.isArray(profile.focusAreas) && profile.focusAreas.length ? profile.focusAreas : ['completo'],
+        activityLevel: profile.activityLevel || 'ligero'
       },
+      gamification: { badges: {}, lastLevel: null },
       days: {},
       weights: [{ date: today, kg: startWeight }],
       workouts: [],
