@@ -1,4 +1,4 @@
-const CACHE = 'nutriplan-v8';
+const CACHE = 'nutriplan-v9';
 const ASSETS = [
   './',
   './index.html',

@@ -153,6 +153,7 @@
         motivations: ['salud', 'apariencia'],
         focusAreas: ['completo'],
         activityLevel: 'ligero',
+        askOnOpen: true,
         targets: { kcal: 1950, p: 148, c: 198, g: 63, fiber: 27 }
       },
       gamification: { badges: {}, lastLevel: null },
@@ -311,7 +312,8 @@
         safety,
         motivations: Array.isArray(profile.motivations) ? profile.motivations : [],
         focusAreas: Array.isArray(profile.focusAreas) && profile.focusAreas.length ? profile.focusAreas : ['completo'],
-        activityLevel: profile.activityLevel || 'ligero'
+        activityLevel: profile.activityLevel || 'ligero',
+        askOnOpen: profile.askOnOpen !== false
       },
       gamification: { badges: {}, lastLevel: null },
       days: {},

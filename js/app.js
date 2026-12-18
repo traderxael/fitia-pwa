@@ -363,12 +363,18 @@
   }
 
   function startWizard(isReconfig) {
-    wizard = { step: 0, isReconfig: !!isReconfig, data: isReconfig ? profileToWizard(Store.state.profile) : {} };
+    wizard = { step: 0, mode: isReconfig ? 'reconfig' : 'onboard', isReconfig: !!isReconfig, data: isReconfig ? profileToWizard(Store.state.profile) : {} };
+    renderWizard();
+  }
+
+  function startCheckin() {
+    wizard = { step: 0, mode: 'checkin', isReconfig: false, data: profileToWizard(Store.state.profile) };
     renderWizard();
   }
 
   function renderWizard() {
-    openModal(UI.onboardingStep(wizard.data, wizard.step, wizard.isReconfig));
+    if (wizard.mode === 'checkin') openModal(UI.checkinStep(wizard.data, wizard.step));
+    else openModal(UI.onboardingStep(wizard.data, wizard.step, wizard.isReconfig));
     const sheet = document.querySelector('.wiz-sheet');
     if (sheet) sheet.scrollTop = 0;
   }
@@ -481,6 +487,59 @@
     render();
     const t = Store.state.profile.targets;
     toast(`✨ Plan personalizado: ${UI.fmt(t.kcal)} kcal · ${t.p} g proteína · rutina de ${rt ? rt.exercises.length : 0} ejercicios`);
+  }
+
+  const ACTIVITY_BY_LEVEL = { sedentario: 1.2, ligero: 1.375, moderado: 1.55, muyactivo: 1.725 };
+
+  /* Check-in rápido: se pregunta cada vez que se abre la app. Actualiza solo los datos pedidos y conserva el historial. */
+  function finishCheckin() {
+    const d = collectWizard();
+    const num = (v, def) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : def; };
+    const p = Store.state.profile;
+    const weight = Math.max(30, Math.min(300, num(d.weight, p.startWeight || 70)));
+    const height = Math.max(120, Math.min(230, Math.round(num(d.height, p.height || 170))));
+    const age = Math.max(14, Math.min(90, Math.round(num(d.age, p.age || 30))));
+    const goal = d.goal || p.goalType || 'perdida';
+    let targetWeight = num(d.targetWeight, weight);
+    if (goal === 'perdida') {
+      if (targetWeight >= weight) targetWeight = Math.max(40, Math.round((weight - 5) * 10) / 10);
+    } else if (goal === 'ganancia') {
+      if (targetWeight <= weight) targetWeight = Math.round((weight + 4) * 10) / 10;
+    } else if (goal === 'mantenimiento') {
+      targetWeight = weight;
+    } else if (goal === 'recomposicion' && targetWeight > weight) {
+      targetWeight = weight;
+    }
+    const activityLevel = d.activityLevel || p.activityLevel || 'ligero';
+    const input = {
+      ...p,
+      sex: d.sex || p.sex,
+      age,
+      height,
+      weight,
+      targetWeight,
+      goal,
+      activity: ACTIVITY_BY_LEVEL[activityLevel] || p.activity || 1.375,
+      activityLevel,
+      motivations: Array.isArray(d.motivations) ? d.motivations : (p.motivations || [])
+    };
+    const fresh = window.APP_DATA.realState(input);
+    Store.state.profile = {
+      ...p,
+      ...fresh.profile,
+      startWeight: p.startWeight || fresh.profile.startWeight,
+      onboarded: true,
+      demo: false,
+      recommendedRoutineId: p.recommendedRoutineId || null,
+      askOnOpen: p.askOnOpen !== false
+    };
+    Store.addWeight(weight);
+    Store.save();
+    wizard = null;
+    closeModal();
+    render();
+    const t = Store.state.profile.targets;
+    toast(`✅ Datos actualizados: ${UI.fmt(t.kcal)} kcal · ${t.p} g proteína · ${t.c} g carbs · ${t.g} g grasas`);
   }
 
   let activeFoodCategory = 'Todos';
@@ -1098,6 +1157,29 @@
         wizard.step = Math.max(0, wizard.step - 1);
         renderWizard();
         break;
+      case 'checkin-next':
+        collectWizard();
+        wizard.step = Math.min(3, wizard.step + 1);
+        renderWizard();
+        break;
+      case 'checkin-prev':
+        collectWizard();
+        wizard.step = Math.max(0, wizard.step - 1);
+        renderWizard();
+        break;
+      case 'checkin-finish':
+        finishCheckin();
+        break;
+      case 'close-checkin':
+        wizard = null;
+        closeModal();
+        break;
+      case 'toggle-ask-open':
+        Store.state.profile.askOnOpen = !(Store.state.profile.askOnOpen !== false);
+        Store.save();
+        openModal(UI.settings(pwaInfo()));
+        toast(Store.state.profile.askOnOpen ? 'Te preguntaremos cada vez que abras la app' : 'No volveremos a preguntar al abrir la app');
+        break;
       case 'wizard-finish':
         collectWizard();
         if (!validateWizardStep()) break;
@@ -1453,6 +1535,7 @@
       toast('Datos actualizados desde la nube');
     }
     if (!Store.state.profile.onboarded) startWizard(false);
+    else if (Store.state.profile.askOnOpen !== false) startCheckin();
   });
 
   if (globalThis.Api && Api.enabled) {

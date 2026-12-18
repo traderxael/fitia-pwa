@@ -1441,6 +1441,83 @@
     </div>`;
   }
 
+  /* ---------------- Check-in rápido: se pregunta CADA VEZ que se abre la app ---------------- */
+  function checkinStep(data, step) {
+    const d = data || {};
+    const total = 4;
+    const titles = [
+      ['¿Quién eres hoy?', 'Revisa tu género y edad para calcular tu metabolismo.'],
+      ['Tu cuerpo hoy', 'Actualiza tu altura, tu peso y tu peso objetivo con las ruedas.'],
+      ['¿Qué quieres lograr?', 'Objetivo y motivación: así adaptamos tus metas y consejos.'],
+      ['¿Cuánto te mueves?', 'Tu nivel de actividad ajusta tus calorías diarias.']
+    ];
+    let body = '';
+    if (step === 0) {
+      body = `
+        ${optGroup('sex', [
+          { value: 'masculino', label: 'Hombre', emoji: '♂️' },
+          { value: 'femenino', label: 'Mujer', emoji: '♀️' },
+          { value: 'otro', label: 'Otro', emoji: '🧑' }
+        ], d.sex || 'masculino', false, { column: true })}
+        <div class="wiz-q">¿Cuántos años tienes?</div>
+        ${wheelBlock('on-age', 'age', d.age || '')}`;
+    } else if (step === 1) {
+      body = `
+        <div class="wiz-q">¿Cuánto mides?</div>
+        ${wheelBlock('on-height', 'height', d.height || '')}
+        <div class="wiz-q">¿Cuánto pesas hoy?</div>
+        ${wheelBlock('on-weight', 'weight', d.weight || '')}
+        <div class="wiz-q">¿Cuál es tu peso objetivo?</div>
+        ${wheelBlock('on-target-weight', 'weight', d.targetWeight || '')}`;
+    } else if (step === 2) {
+      body = `
+        ${optGroup('goal', [
+          { value: 'ganancia', label: 'Ganar Músculo', emoji: '💪' },
+          { value: 'perdida', label: 'Perder Peso', emoji: '🔥' },
+          { value: 'recomposicion', label: 'Verse Mejor', emoji: '✨' },
+          { value: 'mantenimiento', label: 'Mantenerse en Forma', emoji: '⚖️' }
+        ], d.goal || 'perdida', false, { column: true })}
+        <div class="wiz-q">¿Qué te motiva a entrenar?</div>
+        ${optGroup('motivations', [
+          { value: 'salud', label: 'Salud', emoji: '🫀' },
+          { value: 'perdida', label: 'Pérdida de peso', emoji: '⚖️' },
+          { value: 'apariencia', label: 'Apariencia', emoji: '✨' },
+          { value: 'estres', label: 'Alivio del estrés', emoji: '🧘' },
+          { value: 'social', label: 'Apoyo social', emoji: '👥' },
+          { value: 'disfrute', label: 'Disfrute', emoji: '🎉' }
+        ], d.motivations || [], true, { column: true })}`;
+    } else {
+      body = `
+        ${optGroup('activityLevel', [
+          { value: 'sedentario', label: 'Sedentario', desc: 'Poco o nada de ejercicio', emoji: '🪑' },
+          { value: 'ligero', label: 'Ligeramente activo', desc: 'Ejercicio ligero 1–3 días a la semana', emoji: '🚶' },
+          { value: 'moderado', label: 'Moderadamente activo', desc: 'Ejercicio moderado 4–6 días a la semana', emoji: '🏃' },
+          { value: 'muyactivo', label: 'Muy activo', desc: 'Ejercicio intenso todos los días', emoji: '⚡' }
+        ], d.activityLevel || 'ligero', false, { column: true })}
+        <p class="tiny muted">Con esto recalculamos tus calorías, macros y pasos. El resto de tu perfil (dieta, lesiones, comidas, etc.) se conserva.</p>`;
+    }
+    const dots = Array.from({ length: total }, (_, i) => `<span class="wiz-dot ${i < step ? 'done' : ''} ${i === step ? 'current' : ''}"></span>`).join('');
+    const isLast = step === total - 1;
+    return `<div class="overlay">
+      <div class="sheet wiz-sheet checkin-sheet" role="dialog" aria-modal="true" aria-label="Check-in rápido de personalización" data-sheet>
+        <div class="sheet-grab"></div>
+        <button class="btn-icon btn-close" type="button" data-action="close-checkin" aria-label="Ahora no">×</button>
+        <div class="wiz-dots" aria-label="Paso ${step + 1} de ${total}">${dots}</div>
+        <div class="tiny accent bold">CHECK-IN RÁPIDO · PASO ${step + 1} DE ${total}</div>
+        <h2>${esc(titles[step][0])}</h2>
+        <p class="subtitle">${esc(titles[step][1])}</p>
+        ${body}
+        <div class="wiz-nav">
+          ${step > 0 ? '<button class="btn btn-ghost" type="button" data-action="checkin-prev" style="flex:1">← Atrás</button>' : ''}
+          ${isLast
+            ? '<button class="btn" type="button" data-action="checkin-finish" style="flex:1">✅ Guardar y continuar</button>'
+            : '<button class="btn" type="button" data-action="checkin-next" style="flex:1">Continuar →</button>'}
+        </div>
+        <button class="btn" type="button" data-action="close-checkin" style="margin-top:8px;background:none;color:var(--muted);font-weight:500">Ahora no · usar mis datos guardados</button>
+      </div>
+    </div>`;
+  }
+
   /* ---------------- Juego: nivel, XP, misiones y logros ---------------- */
   function gameStrip(g) {
     if (!g) return '';
@@ -1592,6 +1669,7 @@
       <button class="btn btn-ghost" type="button" data-action="toggle-reminder" style="margin-bottom:10px">${s.profile.reminders ? '🔔 Recordatorio activo · toca para desactivar' : '🔕 Activar recordatorio de registro'}</button>
       <button class="btn" type="button" data-action="save-profile">Guardar cambios</button>
       <button class="btn btn-ghost" type="button" data-action="recalc-profile" style="margin-top:10px">🎯 Recalcular calorías y meta desde perfil</button>
+      <button class="btn btn-ghost" type="button" data-action="toggle-ask-open" style="margin-top:10px">${s.profile.askOnOpen !== false ? '🔁 Preguntar cada vez que abro la app: SÍ' : '🔁 Preguntar cada vez que abro la app: NO'}</button>
       <button class="btn btn-ghost" type="button" data-action="clear-chat" style="margin-top:10px">Borrar conversación del Coach</button>
       <button class="btn btn-ghost" type="button" data-action="sync" style="margin-top:10px">☁️ Sincronizar dispositivos</button>
       <button class="btn btn-ghost" type="button" data-action="export-data" style="margin-top:10px">⬇️ Exportar mis datos (JSON)</button>
@@ -1607,7 +1685,7 @@
   }
 
   global.UI = {
-    render, onboardingStep, initWheels, toggleWheelUnit, gameModal, gameStrip, playerCard, levelUpBanner,
+    render, onboardingStep, checkinStep, initWheels, toggleWheelUnit, gameModal, gameStrip, playerCard, levelUpBanner,
     installGuide, sync, addFood, foodRow, barcodeScanner, photoFood, quantity,
     stepsModal, cardioModal, exercisePickerModal, newRoutineModal, workoutDetailModal,
     weight, targets, photo, metric, comment, newPost, scoreDetail, settings, statsDetail,

@@ -206,6 +206,21 @@ with sync_playwright() as p:
     page.wait_for_timeout(200)
     page.screenshot(path=str(OUT / "plan-completo.png"), full_page=True)
 
+    # Comprobación: el check-in rápido se pregunta CADA VEZ que se abre la app
+    page.goto(BASE, wait_until="domcontentloaded")
+    page.wait_for_selector(".checkin-sheet")
+    checkin_text = page.locator(".checkin-sheet").inner_text()
+    assert "CHECK-IN RÁPIDO" in checkin_text, "No aparece el check-in al abrir la app"
+    assert page.locator(".checkin-sheet .wheel, .checkin-sheet .opt-group").count() >= 1, "El check-in no muestra preguntas"
+    for _ in range(3):
+        page.locator('[data-action="checkin-next"]').click()
+        page.wait_for_timeout(200)
+    assert page.locator('[data-action="checkin-finish"]').count() == 1, "El check-in no tiene botón de guardar"
+    page.locator('[data-action="close-checkin"]').last.click()
+    page.wait_for_timeout(250)
+    assert page.locator(".checkin-sheet").count() == 0, "No se pudo omitir el check-in"
+    assert page.locator(".game-strip").count() == 1, "La app no quedó operativa tras omitir el check-in"
+
     browser.close()
 
 # Montaje de las pantallas principales en una sola imagen
